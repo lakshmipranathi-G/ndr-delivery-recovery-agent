@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+<title>Track My Delivery — NDR Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<style>
+/* ── Design tokens ── */
+:root{
+  --navy:#1e2a4a;--purple:#6c63ff;--accent:#3b82f6;
+  --green:#22c55e;--red:#ef4444;--yellow:#f59e0b;
+  --bg:#f0f4ff;--surface:#fff;--border:#e2e8f0;
+  --text:#1e293b;--muted:#64748b;--faint:#94a3b8;
+  --radius:14px;--radius-sm:9px;--shadow:0 2px 12px rgba(0,0,0,.08);
+  --font:'Inter',-apple-system,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:var(--font);background:var(--bg);color:var(--text);font-size:15px}
+a{text-decoration:none;color:inherit}
+button{font-family:var(--font);cursor:pointer;border:none;outline:none}
+input,textarea,select{font-family:var(--font)}
+
+/* ── Layout ── */
+.app{min-height:100vh;display:flex;flex-direction:column}
+.topbar{
+  background:var(--navy);color:#fff;
+  padding:14px 20px;
+  display:flex;align-items:center;justify-content:space-between;
+  flex-shrink:0;
+}
+.topbar-logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px}
+.topbar-logo-icon{font-size:22px}
+.lang-select{
+  background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);
+  color:#fff;border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer
+}
+.lang-select option{background:var(--navy);color:#fff}
+.main{flex:1;padding:20px 16px;max-width:600px;margin:0 auto;width:100%}
+
+/* ── Cards ── */
+.card{background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;margin-bottom:16px;border:1px solid var(--border)}
+.card-title{font-size:16px;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+
+/* ── Lookup form ── */
+.lookup-form{display:flex;gap:8px;flex-wrap:wrap}
+.lookup-input{
+  flex:1;min-width:0;padding:11px 14px;
+  border:1.5px solid var(--border);border-radius:var(--radius-sm);
+  font-size:14px;color:var(--text);background:var(--bg);
+  transition:border .15s
+}
+.lookup-input:focus{outline:none;border-color:var(--purple);background:var(--surface)}
+.btn-primary{
+  padding:11px 20px;background:var(--navy);color:#fff;
+  border-radius:var(--radius-sm);font-size:14px;font-weight:600;
+  transition:background .15s;white-space:nowrap
+}
+.btn-primary:hover{background:#2d3f6b}
+.btn-primary:disabled{opacity:.5;cursor:not-allowed}
+
+/* ── Shipment info ── */
+.shipment-card{border-left:4px solid var(--purple)}
+.detail-row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px}
+.detail-row:last-child{border-bottom:none}
+.detail-key{color:var(--muted)}
+.detail-val{font-weight:500;text-align:right;max-width:65%;word-break:break-word}
+.badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:600}
+.badge-blue{background:#eff6ff;color:#1d4ed8}
+.badge-green{background:#dcfce7;color:#15803d}
+.badge-yellow{background:#fef3c7;color:#92400e}
+.badge-red{background:#fee2e2;color:#991b1b}
+.badge-grey{background:#f1f5f9;color:var(--muted)}
+.reason-chip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:600;background:#ede9ff;color:#4c35d6}
+
+/* ── Tab nav ── */
+.tabs{display:flex;background:var(--bg);border-radius:var(--radius-sm);border:1px solid var(--border);padding:3px;margin-bottom:16px;gap:2px}
+.tab{flex:1;padding:8px;text-align:center;border-radius:7px;font-size:13px;font-weight:500;color:var(--muted);cursor:pointer;transition:all .15s}
+.tab:hover{background:var(--surface)}
+.tab.active{background:var(--surface);color:var(--navy);font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.07)}
+
+/* ── Chat ── */
+.chat-wrap{display:flex;flex-direction:column;height:calc(100vh - 350px);min-height:280px}
+.chat-msgs{flex:1;overflow-y:auto;padding:4px 0;display:flex;flex-direction:column;gap:10px}
+.msg-wrap{display:flex;align-items:flex-start;gap:8px}
+.msg-wrap.agent{flex-direction:row}
+.msg-wrap.customer{flex-direction:row-reverse}
+.msg-av{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0}
+.msg-av.ai{background:#ede9ff;color:#6c63ff}
+.msg-av.cu{background:#eff6ff;color:#3b82f6}
+.msg-bubble{max-width:80%;padding:9px 13px;border-radius:12px;font-size:13px;line-height:1.55;word-break:break-word}
+.agent .msg-bubble{background:#eff6ff;border:1px solid #dbeafe;border-top-left-radius:3px}
+.customer .msg-bubble{background:#f1f5f9;border:1px solid var(--border);border-top-right-radius:3px}
+.msg-role{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:2px}
+.msg-ts{font-size:10px;color:var(--faint);margin-top:3px}
+.typing{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);padding:4px 0}
+.dots span{width:6px;height:6px;border-radius:50%;background:var(--faint);display:inline-block;animation:blink .9s infinite}
+.dots span:nth-child(2){animation-delay:.15s}
+.dots span:nth-child(3){animation-delay:.3s}
+@keyframes blink{0%,80%,100%{opacity:.3}40%{opacity:1}}
+.chat-input-row{display:flex;gap:8px;margin-top:10px;align-items:flex-end}
+.chat-textarea{
+  flex:1;resize:none;border:1.5px solid var(--border);border-radius:var(--radius-sm);
+  padding:9px 12px;font-size:14px;color:var(--text);background:var(--bg);
+  min-height:40px;max-height:100px;line-height:1.4;transition:border .15s
+}
+.chat-textarea:focus{outline:none;border-color:var(--purple);background:var(--surface)}
+.send-btn{
+  width:40px;height:40px;border-radius:var(--radius-sm);
+  background:var(--purple);color:#fff;font-size:16px;
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;
+  transition:background .15s
+}
+.send-btn:hover{background:#5a52d5}
+.send-btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* ── Voice ── */
+.voice-panel{text-align:center;padding:16px 0}
+.voice-btn{
+  width:72px;height:72px;border-radius:50%;
+  background:var(--navy);color:#fff;font-size:28px;
+  display:inline-flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 20px rgba(30,42,74,.3);
+  transition:all .2s;cursor:pointer;border:none
+}
+.voice-btn.listening{background:var(--red);animation:pulse-ring 1.5s infinite}
+.voice-btn.speaking{background:var(--green)}
+@keyframes pulse-ring{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.5)}50%{box-shadow:0 0 0 14px rgba(239,68,68,0)}}
+.voice-status{margin-top:12px;font-size:13px;color:var(--muted);min-height:20px}
+.voice-transcript{
+  margin-top:12px;background:var(--bg);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:10px 12px;text-align:left;
+  font-size:12px;color:var(--text);max-height:120px;overflow-y:auto;
+  display:none
+}
+.voice-controls{display:flex;gap:8px;justify-content:center;margin-top:10px}
+.voice-ctrl-btn{
+  padding:7px 14px;border-radius:var(--radius-sm);font-size:12px;font-weight:600;
+  border:1.5px solid var(--border);background:var(--surface);color:var(--text);
+  transition:all .15s
+}
+.voice-ctrl-btn:hover{background:var(--bg)}
+.voice-ctrl-btn.end{border-color:#fca5a5;color:var(--red)}
+.voice-ctrl-btn.end:hover{background:#fee2e2}
+.voice-not-supported{background:#fef3c7;border:1px solid #fcd34d;border-radius:var(--radius-sm);padding:10px 14px;font-size:12px;color:#92400e}
+
+/* ── History list ── */
+.conv-list-item{
+  padding:11px 14px;cursor:pointer;border-bottom:1px solid var(--border);
+  transition:background .12s
+}
+.conv-list-item:hover{background:var(--bg)}
+.conv-list-item:last-child{border-bottom:none}
+
+/* ── Empty / spinner ── */
+.empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:32px;color:var(--muted);text-align:center}
+.empty-icon{font-size:36px;opacity:.3}
+.spinner{width:22px;height:22px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--purple);animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.alert{padding:10px 14px;border-radius:var(--radius-sm);font-size:13px;margin-bottom:10px}
+.alert-err{background:#fee2e2;border:1px solid #fca5a5;color:#991b1b}
+.alert-info{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Top bar -->
+  <header class="topbar">
+    <div class="topbar-logo">
+      <span class="topbar-logo-icon">📦</span>
+      <span>Delivery Assist</span>
+    </div>
+    <select class="lang-select" id="lang-select" title="Language">
+      <option value="en">🌐 English</option>
+      <option value="hi">हिं Hindi</option>
+      <option value="ta">த Tamil</option>
+    </select>
+  </header>
+
+  <!-- Main -->
+  <main class="main">
+
+    <!-- AWB Lookup -->
+    <div class="card" id="lookup-card">
+      <div class="card-title">🔍 <span id="lbl-lookup">Track Your Delivery</span></div>
+      <div id="lookup-alert"></div>
+      <div class="lookup-form">
+        <input class="lookup-input" id="awb-input" type="text"
+               placeholder="Enter your AWB / Order ID"
+               autocomplete="off" autocorrect="off" spellcheck="false"/>
+        <button class="btn-primary" id="lookup-btn" onclick="CustomerApp.lookup()">
+          <span id="lookup-btn-text">Find</span>
+        </button>
+      </div>
+      <p style="font-size:12px;color:var(--faint);margin-top:10px" id="lbl-hint">
+        Your AWB number is on your order confirmation email.
+      </p>
+    </div>
+
+    <!-- Shipment info (hidden until lookup succeeds) -->
+    <div class="card shipment-card" id="shipment-card" style="display:none">
+      <div class="card-title">📦 <span id="ship-awb">—</span></div>
+      <div id="ship-details"></div>
+    </div>
+
+    <!-- Tab nav (hidden until lookup) -->
+    <div class="tabs" id="main-tabs" style="display:none">
+      <div class="tab active" data-tab="chat" onclick="CustomerApp.switchTab('chat')">💬 <span id="lbl-tab-chat">Chat</span></div>
+      <div class="tab" data-tab="voice" onclick="CustomerApp.switchTab('voice')">🎙️ <span id="lbl-tab-voice">Voice</span></div>
+      <div class="tab" data-tab="history" onclick="CustomerApp.switchTab('history')">📋 <span id="lbl-tab-history">History</span></div>
+    </div>
+
+    <!-- Chat panel -->
+    <div class="card" id="tab-chat" style="display:none">
+      <div class="chat-wrap">
+        <div class="chat-msgs" id="chat-msgs"></div>
+        <div class="typing" id="chat-typing" style="display:none">
+          <div class="dots"><span></span><span></span><span></span></div>
+          <span id="lbl-thinking">AI is thinking…</span>
+        </div>
+        <div id="chat-err"></div>
+      </div>
+      <div class="chat-input-row">
+        <textarea class="chat-textarea" id="chat-input" rows="1"
+          placeholder="Type your message…"></textarea>
+        <button class="send-btn" id="send-btn" title="Send">➤</button>
+      </div>
+    </div>
+
+    <!-- Voice panel -->
+    <div class="card" id="tab-voice" style="display:none">
+      <div class="card-title">🎙️ <span id="lbl-voice-title">Talk to AI Agent</span></div>
+      <div id="voice-not-supported" class="voice-not-supported" style="display:none">
+        ⚠️ Your browser does not support the Web Speech API. Please use Chrome or Edge, or use the text chat instead.
+      </div>
+      <div id="voice-supported">
+        <div class="voice-panel">
+          <button class="voice-btn" id="voice-btn" onclick="VoiceAgent.toggle()" title="Start / Stop">🎙️</button>
+          <div class="voice-status" id="voice-status">Tap to start speaking</div>
+          <div class="voice-transcript" id="voice-transcript"></div>
+          <div class="voice-controls">
+            <button class="voice-ctrl-btn" onclick="VoiceAgent.mute()" id="mute-btn">🔇 Mute</button>
+            <button class="voice-ctrl-btn end" onclick="VoiceAgent.end()">📵 End</button>
+          </div>
+        </div>
+        <p style="font-size:11px;color:var(--faint);text-align:center;margin-top:6px">
+          Browser-based AI voice — not a telephone call
+        </p>
+      </div>
+    </div>
+
+    <!-- History panel -->
+    <div class="card" id="tab-history" style="display:none">
+      <div class="card-title">📋 <span id="lbl-history-title">Previous Conversations</span></div>
+      <div id="history-list"></div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════
+   CustomerApp — customer portal application
+   ═══════════════════════════════════════════════════════════ */
+const CustomerApp = (() => {
+  const API = '/';
+
+  let _awb         = null;
+  let _convId      = null;
+  let _lang        = 'en';
+  let _sending     = false;
+
+  // ── i18n ──────────────────────────────────────────────
+  const T = {
+    en: {
+      lookup:'Track Your Delivery', hint:'Your AWB is on your order confirmation email.',
+      find:'Find', thinking:'AI is thinking…', send:'Send',
+      tab_chat:'Chat', tab_voice:'Voice', tab_history:'History',
+      voice_title:'Talk to AI Agent', history_title:'Previous Conversations',
+      tap_speak:'Tap to start speaking', listening:'Listening…', processing:'Processing…',
+      speaking:'Speaking…', idle:'Tap to start speaking',
+    },
+    hi: {
+      lookup:'अपनी डिलीवरी ट्रैक करें', hint:'AWB नंबर आपके ऑर्डर कन्फर्मेशन ईमेल में है।',
+      find:'खोजें', thinking:'AI सोच रहा है…', send:'भेजें',
+      tab_chat:'चैट', tab_voice:'आवाज़', tab_history:'इतिहास',
+      voice_title:'AI एजेंट से बात करें', history_title:'पिछली बातचीत',
+      tap_speak:'बोलना शुरू करने के लिए टैप करें', listening:'सुन रहा है…',
+      processing:'प्रोसेस हो रहा है…', speaking:'बोल रहा है…', idle:'टैप करें',
+    },
+    ta: {
+      lookup:'உங்கள் டெலிவரியை கண்காணிக்கவும்', hint:'AWB எண் உங்கள் ஆர்டர் உறுதிப்படுத்தல் மின்னஞ்சலில் உள்ளது.',
+      find:'தேடு', thinking:'AI யோசிக்கிறது…', send:'அனுப்பு',
+      tab_chat:'அரட்டை', tab_voice:'குரல்', tab_history:'வரலாறு',
+      voice_title:'AI முகவரிடம் பேசுங்கள்', history_title:'முந்தைய உரையாடல்கள்',
+      tap_speak:'பேச தட்டவும்', listening:'கேட்கிறது…',
+      processing:'செயலாக்கப்படுகிறது…', speaking:'பேசுகிறது…', idle:'தட்டவும்',
+    },
+  };
+
+  function t(key) { return (T[_lang] || T.en)[key] || key; }
+
+  function _applyLang() {
+    document.getElementById('lbl-lookup').textContent   = t('lookup');
+    document.getElementById('lbl-hint').textContent     = t('hint');
+    document.getElementById('lookup-btn-text').textContent = t('find');
+    document.getElementById('lbl-thinking').textContent = t('thinking');
+    document.getElementById('lbl-tab-chat').textContent = t('tab_chat');
+    document.getElementById('lbl-tab-voice').textContent= t('tab_voice');
+    document.getElementById('lbl-tab-history').textContent = t('tab_history');
+    document.getElementById('lbl-voice-title').textContent = t('voice_title');
+    document.getElementById('lbl-history-title').textContent = t('history_title');
+    document.getElementById('chat-input').placeholder   = t('lookup');
+    document.getElementById('awb-input').lang = _lang === 'hi' ? 'hi' : 'en';
+    VoiceAgent.updateLang(_lang);
+  }
+
+  // ── Language selector ─────────────────────────────────
+  document.getElementById('lang-select').addEventListener('change', e => {
+    _lang = e.target.value;
+    _applyLang();
+  });
+
+  // ── Lookup ────────────────────────────────────────────
+  async function lookup() {
+    const awb = document.getElementById('awb-input').value.trim().toUpperCase();
+    if (!awb) return;
+
+    const btn = document.getElementById('lookup-btn');
+    btn.disabled = true;
+    document.getElementById('lookup-btn-text').textContent = '⏳';
+    document.getElementById('lookup-alert').innerHTML = '';
+
+    // Try to load/create conversation via the server-side proxy
+    let result;
+    try {
+      const r = await fetch('/api/dashboard/conversations/start', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ awb }),
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.detail || `HTTP ${r.status}`);
+      }
+      result = await r.json();
+    } catch (err) {
+      document.getElementById('lookup-alert').innerHTML =
+        `<div class="alert alert-err">⚠️ ${_esc(err.message)}</div>`;
+      btn.disabled = false;
+      document.getElementById('lookup-btn-text').textContent = t('find');
+      return;
+    }
+
+    _awb    = awb;
+    _convId = result.conversation_id;
+
+    // Load conversation detail for shipment info
+    const detail = await _apiGet(`/api/dashboard/conversations/${_convId}`);
+    _renderShipment(detail);
+
+    // Show tabs
+    document.getElementById('main-tabs').style.display = '';
+    document.getElementById('lookup-card').style.marginBottom = '0';
+
+    // Populate chat with existing messages
+    _renderMessages(detail.messages || []);
+
+    // If this is a fresh conversation, show opening message
+    if (!result.existing && result.messages?.length) {
+      _appendBubble({ role:'agent', text: result.messages[0].text });
+    }
+
+    switchTab('chat');
+    btn.disabled = false;
+    document.getElementById('lookup-btn-text').textContent = t('find');
+  }
+
+  function _renderShipment(detail) {
+    const snap = detail.ndr_snapshot || {};
+    const awb  = detail.awb || _awb;
+    document.getElementById('ship-awb').textContent = awb;
+
+    const rows = [
+      ['Brand',   detail.brand || snap.brand || '—'],
+      ['Reason',  detail.reason_code || '—'],
+      ['Status',  detail.status],
+      ['Items',   (snap.items || []).map(i => `${i.name} ×${i.qty}`).join(', ') || '—'],
+      ['City',    (snap.address || {}).city || '—'],
+    ];
+    document.getElementById('ship-details').innerHTML = rows.map(([k, v]) =>
+      `<div class="detail-row">
+         <span class="detail-key">${_esc(k)}</span>
+         <span class="detail-val">${_esc(String(v))}</span>
+       </div>`
+    ).join('');
+    document.getElementById('shipment-card').style.display = '';
+  }
+
+  function _renderMessages(messages) {
+    const box = document.getElementById('chat-msgs');
+    box.innerHTML = '';
+    if (!messages.length) return;
+    messages.forEach(m => _appendBubble(m));
+  }
+
+  function _appendBubble(m) {
+    const box   = document.getElementById('chat-msgs');
+    const isAI  = m.role === 'agent';
+    const wrap  = document.createElement('div');
+    wrap.className = `msg-wrap ${isAI ? 'agent' : 'customer'}`;
+    wrap.innerHTML = `
+      <div class="msg-av ${isAI ? 'ai':'cu'}">${isAI ? 'AI':'You'}</div>
+      <div>
+        <div class="msg-bubble">
+          <div class="msg-role">${isAI ? 'AI AGENT':'YOU'}</div>
+          <div>${_esc(m.text)}</div>
+        </div>
+        <div class="msg-ts">${_timeAgo(m.created_at)}</div>
+      </div>`;
+    box.appendChild(wrap);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  // ── Send chat message ─────────────────────────────────
+  async function sendMessage() {
+    if (_sending || !_convId) return;
+    const inp  = document.getElementById('chat-input');
+    const text = inp.value.trim();
+    if (!text) return;
+
+    inp.value = '';
+    _sending  = true;
+    document.getElementById('send-btn').disabled = true;
+    _appendBubble({ role:'customer', text, created_at: new Date().toISOString() });
+
+    document.getElementById('chat-typing').style.display = '';
+    document.getElementById('chat-err').innerHTML = '';
+
+    try {
+      const r = await fetch(`/api/eval/conversations/${_convId}/messages`, {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ text }),
+      });
+      document.getElementById('chat-typing').style.display = 'none';
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = await r.json();
+      (data.messages || []).forEach(m => _appendBubble({ role:'agent', text:m.text, created_at:new Date().toISOString() }));
+      if (!data.messages?.length) {
+        _appendBubble({ role:'agent', text:'(This conversation has ended.)', created_at:new Date().toISOString() });
+      }
+    } catch (err) {
+      document.getElementById('chat-typing').style.display = 'none';
+      document.getElementById('chat-err').innerHTML =
+        `<div class="alert alert-err">⚠️ ${_esc(err.message)}</div>`;
+    } finally {
+      _sending = false;
+      document.getElementById('send-btn').disabled = false;
+      inp.focus();
+      inp.style.height = '';
+    }
+  }
+
+  // ── Load history ──────────────────────────────────────
+  async function _loadHistory() {
+    const list = document.getElementById('history-list');
+    list.innerHTML = `<div class="empty"><div class="spinner"></div></div>`;
+
+    try {
+      const convs = await _apiGet('/api/dashboard/conversations?limit=20');
+      if (!convs.length) {
+        list.innerHTML = `<div class="empty"><div class="empty-icon">📭</div><div>No previous conversations</div></div>`;
+        return;
+      }
+      list.innerHTML = convs.map(c => `
+        <div class="conv-list-item" onclick="CustomerApp.openConv('${c.id}')">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start">
+            <div>
+              <div style="font-size:12px;font-weight:600;font-family:monospace">${_esc(c.awb)}</div>
+              <div style="font-size:11px;color:var(--muted)">${_esc(c.brand||'—')} · ${_timeAgo(c.updated_at)}</div>
+            </div>
+            <span class="badge badge-${_statusCls(c.status)}">${_esc(c.status)}</span>
+          </div>
+        </div>`).join('');
+    } catch (err) {
+      list.innerHTML = `<div class="alert alert-err">⚠️ ${_esc(err.message)}</div>`;
+    }
+  }
+
+  async function openConv(id) {
+    _convId = id;
+    const detail = await _apiGet(`/api/dashboard/conversations/${id}`);
+    _awb = detail.awb;
+    _renderShipment(detail);
+    _renderMessages(detail.messages || []);
+    switchTab('chat');
+  }
+
+  // ── Tab switching ─────────────────────────────────────
+  function switchTab(tab) {
+    ['chat','voice','history'].forEach(t => {
+      document.getElementById(`tab-${t}`).style.display = t === tab ? '' : 'none';
+    });
+    document.querySelectorAll('.tab').forEach(el => {
+      el.classList.toggle('active', el.dataset.tab === tab);
+    });
+    if (tab === 'history') _loadHistory();
+  }
+
+  // ── Wire events ───────────────────────────────────────
+  document.getElementById('send-btn').addEventListener('click', sendMessage);
+  document.getElementById('chat-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+  document.getElementById('chat-input').addEventListener('input', function() {
+    this.style.height = 'auto';
+    this.style.height = Math.min(this.scrollHeight, 100) + 'px';
+  });
+  document.getElementById('awb-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter') lookup();
+  });
+
+  // ── Utilities ─────────────────────────────────────────
+  async function _apiGet(path) {
+    const r = await fetch(path);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }
+  function _esc(s) {
+    return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+  }
+  function _timeAgo(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const diff = Date.now() - d.getTime();
+    const m = Math.floor(diff/60000);
+    if (m<1) return 'just now'; if (m<60) return `${m}m ago`;
+    const h = Math.floor(m/60); if (h<24) return `${h}h ago`;
+    return `${Math.floor(h/24)}d ago`;
+  }
+  function _statusCls(s) {
+    return {resolved:'green',rto:'yellow',escalated:'red',opt_out:'red',no_reply:'grey'}[s]||'blue';
+  }
+
+  _applyLang();
+  return { lookup, switchTab, openConv, getLang:()=>_lang, getConvId:()=>_convId };
+})();
+
+
+/* ═══════════════════════════════════════════════════════════
+   VoiceAgent — browser Web Speech API + TTS
+   ═══════════════════════════════════════════════════════════ */
+const VoiceAgent = (() => {
+  let _recognition = null;
+  let _synth        = window.speechSynthesis;
+  let _active       = false;
+  let _muted        = false;
+  let _lang         = 'en-IN';
+  let _voiceSessionId = null;
+  let _transcriptLog = [];
+
+  const LANG_MAP = { en:'en-IN', hi:'hi-IN', ta:'ta-IN' };
+
+  function updateLang(l) { _lang = LANG_MAP[l] || 'en-IN'; }
+
+  function _supported() {
+    return 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window;
+  }
+
+  function _setStatus(msg, cls='') {
+    const el = document.getElementById('voice-status');
+    if (el) el.textContent = msg;
+  }
+
+  function _setBtnState(state) {
+    const btn = document.getElementById('voice-btn');
+    if (!btn) return;
+    btn.className = `voice-btn${state==='listening'?' listening':state==='speaking'?' speaking':''}`;
+    btn.textContent = state==='listening'?'🛑':state==='speaking'?'🔊':'🎙️';
+  }
+
+  async function toggle() {
+    if (!_supported()) return;
+    if (_active) { end(); return; }
+    _active = true;
+    _transcriptLog = [];
+    document.getElementById('voice-transcript').style.display = '';
+
+    // Create a voice session record
+    try {
+      const r = await fetch('/api/voice/sessions', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ conversation_id: CustomerApp.getConvId(), awb: null, language: CustomerApp.getLang() }),
+      });
+      if (r.ok) { const d=await r.json(); _voiceSessionId=d.id; }
+    } catch {}
+
+    _startListening();
+  }
+
+  function _startListening() {
+    if (!_active) return;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    _recognition = new SpeechRecognition();
+    _recognition.lang = _lang;
+    _recognition.interimResults = false;
+    _recognition.maxAlternatives = 1;
+    _recognition.continuous = false;
+
+    _setBtnState('listening');
+    _setStatus('Listening…');
+
+    _recognition.onresult = async (event) => {
+      const transcript = event.results[0][0].transcript;
+      _addToTranscript('You', transcript);
+      _setStatus('Processing…');
+      _setBtnState('idle');
+      await _processVoiceTurn(transcript);
+    };
+
+    _recognition.onerror = (e) => {
+      if (e.error === 'no-speech' || e.error === 'aborted') {
+        if (_active) _startListening();
+      } else {
+        _setStatus(`Error: ${e.error}. Tap to retry.`);
+        _setBtnState('idle');
+      }
+    };
+
+    _recognition.onend = () => {
+      if (_active && !_synth.speaking) _startListening();
+    };
+
+    _recognition.start();
+  }
+
+  async function _processVoiceTurn(text) {
+    const convId = CustomerApp.getConvId();
+    if (!convId) { _setStatus('Start a text chat first to get a conversation.'); return; }
+
+    let reply = '';
+    try {
+      const r = await fetch(`/api/eval/conversations/${convId}/messages`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ text }),
+      });
+      if (r.ok) {
+        const data = await r.json();
+        reply = (data.messages?.[0]?.text) || '';
+      }
+    } catch (err) {
+      reply = 'Sorry, I had trouble connecting. Please try again.';
+    }
+
+    if (reply) {
+      _addToTranscript('AI', reply);
+      if (!_muted) _speak(reply);
+      else if (_active) _startListening();
+    } else if (_active) {
+      _startListening();
+    }
+  }
+
+  function _speak(text) {
+    if (!_synth) { if (_active) _startListening(); return; }
+    _synth.cancel();
+    const utt = new SpeechSynthesisUtterance(text);
+    utt.lang = _lang;
+    utt.rate = 0.9;
+    utt.pitch = 1.0;
+    _setBtnState('speaking');
+    _setStatus('Speaking…');
+    utt.onend = () => { if (_active) { _setBtnState('listening'); _startListening(); } };
+    utt.onerror = () => { if (_active) _startListening(); };
+    _synth.speak(utt);
+  }
+
+  function _addToTranscript(role, text) {
+    const box = document.getElementById('voice-transcript');
+    const entry = document.createElement('div');
+    entry.style.cssText = `margin-bottom:4px;font-size:12px;${role==='AI'?'color:#1d4ed8':''}`;
+    entry.textContent = `${role}: ${text}`;
+    box.appendChild(entry);
+    box.scrollTop = box.scrollHeight;
+    _transcriptLog.push({ role, text, ts: new Date().toISOString() });
+  }
+
+  function mute() {
+    _muted = !_muted;
+    document.getElementById('mute-btn').textContent = _muted ? '🔈 Unmute' : '🔇 Mute';
+  }
+
+  async function end() {
+    _active = false;
+    if (_recognition) { try { _recognition.abort(); } catch {} }
+    if (_synth) _synth.cancel();
+    _setBtnState('idle');
+    _setStatus('Session ended. Tap to start again.');
+
+    // Save session record
+    if (_voiceSessionId) {
+      const dur = _transcriptLog.length;
+      try {
+        await fetch(`/api/voice/sessions/${_voiceSessionId}`, {
+          method:'PATCH', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({
+            status:'completed',
+            duration_seconds: dur * 15,  // rough estimate
+            transcript: _transcriptLog,
+            outcome: dur > 0 ? 'completed' : 'abandoned',
+          }),
+        });
+      } catch {}
+    }
+  }
+
+  // Check support on load
+  window.addEventListener('DOMContentLoaded', () => {
+    if (!_supported()) {
+      document.getElementById('voice-not-supported').style.display = '';
+      document.getElementById('voice-supported').style.display = 'none';
+    }
+  });
+
+  return { toggle, mute, end, updateLang };
+})();
+</script>
+</body>
+</html>

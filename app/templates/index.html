@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>NDR Agent — AI Recovery Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="/static/css/main.css"/>
+</head>
+<body>
+<div id="app">
+
+  <!-- ═══════════ SIDEBAR ═══════════ -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-logo-icon">📦</div>
+      <div class="sidebar-logo-text">
+        <h1>NDR Agent</h1>
+        <span>NDR Agent • AI Recovery</span>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav" id="sidebar-nav">
+      <div class="nav-section-label">Main</div>
+      <div class="nav-item active" data-page="dashboard">
+        <span class="nav-icon">🏠</span>
+        <span>Dashboard</span>
+      </div>
+      <div class="nav-item" data-page="queue">
+        <span class="nav-icon">⚡</span>
+        <span>Recovery Queue</span>
+        <span class="nav-badge" id="queue-badge">—</span>
+      </div>
+      <div class="nav-item" data-page="conversations">
+        <span class="nav-icon">💬</span>
+        <span>AI Conversations</span>
+      </div>
+
+      <div class="nav-section-label" style="margin-top:8px">Records</div>
+      <div class="nav-item" data-page="shipments">
+        <span class="nav-icon">🚚</span>
+        <span>Shipment Management</span>
+      </div>
+      <div class="nav-item" data-page="history">
+        <span class="nav-icon">🕓</span>
+        <span>History &amp; Audit</span>
+      </div>
+
+      <div class="nav-section-label" style="margin-top:8px">System</div>
+      <div class="nav-item" data-page="brands">
+        <span class="nav-icon">🏷️</span>
+        <span>Brand Config</span>
+      </div>
+      <div class="nav-item" data-page="voice-history">
+        <span class="nav-icon">📞</span>
+        <span>Voice Call History</span>
+      </div>
+      <div class="nav-item" data-page="eval">
+        <span class="nav-icon">📊</span>
+        <span>Evaluation</span>
+      </div>
+      <div class="nav-item" data-page="settings">
+        <span class="nav-icon">⚙️</span>
+        <span>Settings</span>
+      </div>
+      <div class="nav-item" data-page="integrations">
+        <span class="nav-icon">🔌</span>
+        <span>Integrations</span>
+      </div>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="ai-status">
+        <div class="ai-status-dot" id="ai-dot"></div>
+        <span id="ai-status-label">AI Status: Active &amp; Listening</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ═══════════ MAIN COLUMN ═══════════ -->
+  <div class="main-col">
+
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <button class="topbar-icon-btn" id="sidebar-toggle" style="display:none">☰</button>
+
+      <div class="topbar-search">
+        <span style="color:var(--text-faint);font-size:14px">🔍</span>
+        <input type="text" id="global-search"
+               placeholder="Search by AWB, order ID, customer…"/>
+        <span class="kbd">Ctrl K</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="topbar-icon-btn" id="notif-btn" title="Notifications">
+          🔔
+          <span class="notif-dot" id="notif-dot" style="display:none"></span>
+        </button>
+        <div class="topbar-avatar" title="Ops Control">OC</div>
+        <span class="topbar-username">Ops Control</span>
+      </div>
+    </header>
+
+    <!-- PAGE CONTENT -->
+    <main class="page-content" id="page-content">
+      <div class="empty-state">
+        <div class="spinner spinner-lg"></div>
+        <p>Loading…</p>
+      </div>
+    </main>
+
+  </div><!-- /main-col -->
+</div><!-- /app -->
+
+<!-- ═══════════ MODAL ROOT ═══════════ -->
+<div id="modal-root"></div>
+
+<!-- ═══════════ JS MODULES ═══════════ -->
+<script src="/static/js/api.js"></script>
+<script src="/static/js/components/sidebar.js"></script>
+<script src="/static/js/components/topnav.js"></script>
+<script src="/static/js/components/chat.js"></script>
+<script src="/static/js/pages/dashboard.js"></script>
+<script src="/static/js/pages/queue.js"></script>
+<script src="/static/js/pages/conversations.js"></script>
+<script src="/static/js/pages/history.js"></script>
+<script src="/static/js/pages/settings.js"></script>
+<script src="/static/js/pages/integrations.js"></script>
+<script src="/static/js/pages/shipments.js"></script>
+<script src="/static/js/pages/brands.js"></script>
+<script src="/static/js/pages/voice_history.js"></script>
+<script src="/static/js/pages/eval.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>
