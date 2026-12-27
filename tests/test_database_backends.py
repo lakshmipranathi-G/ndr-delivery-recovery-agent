@@ -40,22 +40,45 @@ def test_plain_sqlite_scheme_gets_async_driver():
 
 
 def test_postgres_scheme_variants_force_asyncpg():
-    cred = "user:secret@ep-x.aws-neon.tech/dbname?sslmode=require"
-    assert _settings(f"postgres://{cred}").database_url == \
-        f"postgresql+asyncpg://{cred}"
-    assert _settings(f"postgresql://{cred}").database_url == \
-        f"postgresql+asyncpg://{cred}"
-    assert _settings(f"postgresql+psycopg2://{cred}").database_url == \
-        f"postgresql+asyncpg://{cred}"
-    assert _settings(f"postgresql+psycopg://{cred}").database_url == \
-        f"postgresql+asyncpg://{cred}"
+    # Neon/Render hand out sslmode=require; the normalizer converts it to
+    # ssl=require (asyncpg's native TLS kwarg) and rewrites the scheme.
+    cred = "user:secret@ep-x.aws-neon.tech/dbname"
+    ssl_param = "?sslmode=require"
+    expected_cred = f"postgresql+asyncpg://{cred}?ssl=require"
+    assert _settings(f"postgres://{cred}{ssl_param}").database_url == expected_cred
+    assert _settings(f"postgresql://{cred}{ssl_param}").database_url == expected_cred
+    assert _settings(f"postgresql+psycopg2://{cred}{ssl_param}").database_url == expected_cred
+    assert _settings(f"postgresql+psycopg://{cred}{ssl_param}").database_url == expected_cred
+    # Without a sslmode param the credential part still rewrites correctly.
+    plain = f"postgresql+asyncpg://{cred}"
+    assert _settings(f"postgres://{cred}").database_url == plain
 
 
 def test_explicit_async_urls_pass_through_untouched():
-    pg = "postgresql+asyncpg://u:p@h/db?sslmode=require"
+    # Already-normalized asyncpg URLs without libpq params are left as-is.
+    pg_no_params = "postgresql+asyncpg://u:p@h/db"
     lite = "sqlite+aiosqlite:///:memory:"
-    assert _settings(pg).database_url == pg
+    assert _settings(pg_no_params).database_url == pg_no_params
     assert _settings(lite).database_url == lite
+    # asyncpg's own ssl= parameter is not touched.
+    pg_ssl = "postgresql+asyncpg://u:p@h/db?ssl=require"
+    assert _settings(pg_ssl).database_url == pg_ssl
+
+
+def test_neon_libpq_only_params_are_stripped_for_asyncpg():
+    # Neon URLs commonly append channel_binding/gssencmode; asyncpg rejects them.
+    # sslmode=require is translated to ssl=require (asyncpg's native kwarg).
+    url = ("postgresql+asyncpg://u:p@h/db"
+           "?sslmode=require&channel_binding=require&gssencmode=disable")
+    assert _settings(url).database_url == \
+        "postgresql+asyncpg://u:p@h/db?ssl=require"
+    # The raw provider spellings get the same cleanup after scheme rewrite.
+    raw = "postgres://u:p@h/db?channel_binding=require&sslmode=require"
+    assert _settings(raw).database_url == \
+        "postgresql+asyncpg://u:p@h/db?ssl=require"
+    # sslmode=disable / prefer should be dropped entirely (not translated)
+    no_ssl = "postgres://u:p@h/db?sslmode=disable"
+    assert _settings(no_ssl).database_url == "postgresql+asyncpg://u:p@h/db"
 
 
 # ── 2. Dialect resolution (no network I/O) ───────────────────────────────────

@@ -52,15 +52,39 @@ class Settings(BaseSettings):
             return "sqlite+aiosqlite:///./dellivery.db"
 
         if url.startswith("postgres://"):
-            return "postgresql+asyncpg://" + url[len("postgres://"):]
-        if url.startswith("postgresql://"):
-            return "postgresql+asyncpg://" + url[len("postgresql://"):]
-        if url.startswith("postgresql+psycopg2://"):
-            return "postgresql+asyncpg://" + url[len("postgresql+psycopg2://"):]
-        if url.startswith("postgresql+psycopg://"):
-            return "postgresql+asyncpg://" + url[len("postgresql+psycopg://"):]
-        if url.startswith("sqlite://") and not url.startswith("sqlite+"):
-            return "sqlite+aiosqlite://" + url[len("sqlite://"):]
+            url = "postgresql+asyncpg://" + url[len("postgres://"):]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql://"):]
+        elif url.startswith("postgresql+psycopg2://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql+psycopg2://"):]
+        elif url.startswith("postgresql+psycopg://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql+psycopg://"):]
+        elif url.startswith("sqlite://") and not url.startswith("sqlite+"):
+            url = "sqlite+aiosqlite://" + url[len("sqlite://"):]
+
+        # Strip / translate libpq-only query parameters that asyncpg rejects.
+        # Neon and Render append these; asyncpg uses its own parameter names.
+        #   sslmode=require  → ssl=require   (asyncpg's native TLS kwarg)
+        #   channel_binding, gssencmode, sslrootcert, sslcrl, sslpassword,
+        #   passfile, service → remove entirely
+        if url.startswith("postgresql+asyncpg://") and "?" in url:
+            base, _, query = url.partition("?")
+            new_params: list[str] = []
+            for kv in query.split("&"):
+                k, _, v = kv.partition("=")
+                k_lo = k.lower()
+                if k_lo == "sslmode":
+                    # sslmode=require → ssl=require; others just drop
+                    if v.lower() in ("require", "verify-ca", "verify-full"):
+                        new_params.append(f"ssl={v}")
+                elif k_lo in {
+                    "channel_binding", "gssencmode", "sslrootcert", "sslcrl",
+                    "sslpassword", "passfile", "service", "servicefile",
+                }:
+                    pass  # discard
+                else:
+                    new_params.append(kv)
+            url = base + ("?" + "&".join(new_params) if new_params else "")
         return url
 
     def validate_required_for_runtime(self) -> None:
