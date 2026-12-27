@@ -761,14 +761,18 @@ async def seed():
     from app.models import db_models  # noqa – registers all models
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        # Add columns that may be missing from the live DB (created before these
-        # columns were introduced). SQLite does not support IF NOT EXISTS on
-        # ALTER TABLE, so we try each one and swallow "duplicate column" errors.
-        for col_sql in [
-            "ALTER TABLE outbound_call_queue ADD COLUMN first_message_at DATETIME",
-            "ALTER TABLE outbound_call_queue ADD COLUMN eligible_after DATETIME",
-            "ALTER TABLE outbound_call_queue ADD COLUMN reminder_sent_at DATETIME",
-        ]:
+        # Add columns that may be missing from a database created before these
+        # columns were introduced. Dialect-aware: PostgreSQL supports
+        # ADD COLUMN IF NOT EXISTS with a proper tz type; SQLite has neither,
+        # so each statement is attempted and duplicate-column errors swallowed.
+        from app.core.database import DB_DIALECT
+        _ts_type = "TIMESTAMPTZ" if DB_DIALECT == "postgresql" else "DATETIME"
+        _if_not_exists = "IF NOT EXISTS " if DB_DIALECT == "postgresql" else ""
+        for col in ("first_message_at", "eligible_after", "reminder_sent_at"):
+            col_sql = (
+                f"ALTER TABLE outbound_call_queue "
+                f"ADD COLUMN {_if_not_exists}{col} {_ts_type}"
+            )
             try:
                 await conn.exec_driver_sql(col_sql)
             except Exception:

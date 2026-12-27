@@ -60,7 +60,7 @@ Startup (`create_app` lifespan) runs `settings.validate_required_for_runtime()` 
 
 ## 3. Database models and relationships
 
-All tables are defined in `app/models/db_models.py` on async SQLite (`sqlite+aiosqlite:///./dellivery.db`).
+All tables are defined in `app/models/db_models.py`. The engine (`app/core/database.py`) runs on async SQLite locally (`sqlite+aiosqlite:///./dellivery.db`) and on async PostgreSQL in deployment (`postgresql+asyncpg://…` via `DATABASE_URL`; scheme-normalized in `app/core/config.py`) — the same portable models, relationships and queries serve both dialects.
 
 | Table | Key columns | Relationships |
 |---|---|---|

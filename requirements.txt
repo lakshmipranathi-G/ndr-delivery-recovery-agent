@@ -15,6 +15,7 @@ pydantic-settings
 # Database
 sqlalchemy[asyncio]
 aiosqlite
+asyncpg
 greenlet
 
 # Config

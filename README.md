@@ -179,7 +179,7 @@ Focused runs, e.g.:
 | `EVAL_MODE` | Yes | `true` enables the `/api/eval/*` evaluation endpoints |
 | `TMS_BASE_URL` | No | Defaults to `https://d2fx6o52qv8n2b.cloudfront.net` |
 | `GEMINI_MODEL` | No | Defaults to `gemini-3.5-flash-lite` |
-| `DATABASE_URL` | No | Defaults to `sqlite+aiosqlite:///./dellivery.db` |
+| `DATABASE_URL` | No | Async DB URL. Defaults to `sqlite+aiosqlite:///./dellivery.db`; accepts `postgres://`, `postgresql://` or `postgresql+asyncpg://…` (Neon/Render — keep `sslmode=require`) and auto-selects the async driver |
 | `USD_TO_INR` | No | FX rate for ₹ cost conversion (default `84.0`) |
 | `LOG_LEVEL` | No | `INFO` / `DEBUG` / `WARNING` |
 | `HOST` | No | `0.0.0.0` |
@@ -257,6 +257,8 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
 Mount or volume the SQLite file (`dellivery.db`) if persistence across container restarts is required, and inject `TMS_API_KEY` / `GEMINI_API_KEY` through the orchestrator's secret store — never through the image.
+
+**Render free Web Service + external Neon PostgreSQL:** set `DATABASE_URL` in the service's environment to the Neon connection string (`postgresql://…?sslmode=require`); the app normalizes it to `postgresql+asyncpg://…` automatically, adds connection liveness checks, and creates all tables at startup. Local development continues on SQLite with no configuration change. Do not commit the Neon string.
 
 ## Demo procedure
 
