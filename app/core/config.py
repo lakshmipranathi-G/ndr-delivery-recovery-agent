@@ -89,23 +89,28 @@ class Settings(BaseSettings):
 
     def validate_required_for_runtime(self) -> None:
         """
-        Call this at application startup (not at import time, so tests can run
-        without real keys). Exits with a clear message if a required key is
-        missing. Never prints or logs the key values themselves.
+        Called at startup. Missing keys are logged as warnings so Render can
+        still start the process; individual API endpoints guard themselves
+        (Shipment Management returns 503 when tms_api_key is empty; the LLM
+        service falls back gracefully when gemini_api_key is empty).
+
+        A hard exit is avoided on PaaS hosts where env vars are injected
+        after the first deploy and a restart is used to pick them up.
         """
+        import logging
+        _log = logging.getLogger(__name__)
         missing = []
         if not self.tms_api_key:
             missing.append("TMS_API_KEY")
         if not self.gemini_api_key:
             missing.append("GEMINI_API_KEY")
         if missing:
-            print(
-                f"\n[ERROR] Required environment variable(s) not set: {', '.join(missing)}\n"
-                f"  Open the .env file in the project root and fill in the missing values.\n"
-                f"  See .env.example for the correct variable names.\n",
-                file=sys.stderr,
+            _log.warning(
+                "[STARTUP] Required environment variable(s) not set: %s. "
+                "API endpoints that need these keys will return 503 until "
+                "they are configured in the deployment environment.",
+                ", ".join(missing),
             )
-            sys.exit(1)
 
 
 settings = Settings()
