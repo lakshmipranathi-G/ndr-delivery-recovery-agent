@@ -211,6 +211,47 @@ class EvalRunOut(BaseModel):
     breakdown: dict[str, Any] | None
 
 
+# ---------------------------------------------------------------------------
+# Outbound call queue schemas
+# ---------------------------------------------------------------------------
+
+class OutboundQueueItemOut(BaseModel):
+    """One row from the outbound_call_queue table."""
+    id: int
+    conversation_id: str
+    awb: str
+    language: str | None
+    status: str           # pending | simulated | skipped | failed
+    voice_call_id: int | None
+    outcome: str | None
+    attempt_count: int
+    notes: str | None
+    # 12-hour timer fields (all UTC, Z-suffixed)
+    first_message_at: str | None   # when the first recovery message was sent
+    eligible_after: str | None     # first_message_at + 12 hours
+    reminder_sent_at: str | None   # when the 6-hour reminder was sent
+    created_at: str
+    updated_at: str
+
+
+class SimulatedCallOut(BaseModel):
+    """
+    Result of running a simulated outbound call.
+    Contains the full transcript and the final recovery outcome.
+    """
+    queue_item_id: int
+    voice_call_id: int | None      # None when the call was skipped before creating a VCR
+    conversation_id: str
+    awb: str
+    language: str
+    transcript: list[dict[str, Any]]
+    outcome: str
+    tms_action_status: str
+    duration_seconds: int
+    is_simulated: bool = True
+    simulation_label: str = "⚠️ SIMULATED CALL — not a real telephone call"
+
+
 
 # ---------------------------------------------------------------------------
 # Shipment management (Phase 3)

@@ -594,6 +594,39 @@ select.form-input { cursor: pointer; }
 .modal-footer { padding: 14px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ══════════════════════════════════════════════════
+   SHIPMENT MANAGEMENT — split layout
+   Applied by JS when the detail drawer is open.
+   ══════════════════════════════════════════════════ */
+
+/* When the drawer is open, ship-layout becomes a fixed-height two-column
+   grid that fills the page area below the topbar (same pattern as
+   .split-layout used by the queue page).                                */
+#ship-layout.drawer-open {
+  height: calc(100vh - var(--topbar-h));
+  overflow: hidden;
+}
+
+/* Left column — the table card scrolls independently */
+#ship-layout.drawer-open #ship-table-card {
+  overflow-y: auto;
+  height: 100%;
+}
+
+/* Right column — the drawer card scrolls independently */
+#ship-drawer {
+  overflow-y: auto;
+  height: 100%;
+}
+
+/* Remove the redundant inline height/overflow from the card inside the
+   drawer (the drawer element itself is now the scroll container).       */
+#ship-drawer > .card {
+  height: auto;
+  overflow-y: visible;
+  min-height: 100%;
+}
+
+/* ══════════════════════════════════════════════════
    DETAIL DRAWER (shipment/conversation)
    ══════════════════════════════════════════════════ */
 .detail-row { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }

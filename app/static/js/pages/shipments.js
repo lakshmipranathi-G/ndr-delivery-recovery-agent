@@ -28,6 +28,10 @@ const PageShipments = (() => {
     loading: false,
   };
 
+  // Keep a reference to the page-content container so _openDrawer /
+  // _closeDrawer can toggle its overflow without querying the DOM each time.
+  let _pageContainer = null;
+
   // ── Reason code options ──────────────────────────
   const REASON_OPTIONS = [
     ['', 'All Reasons'],
@@ -40,6 +44,7 @@ const PageShipments = (() => {
 
   // ── Render page shell ────────────────────────────
   function render(container) {
+    _pageContainer = container;
     container.innerHTML = `
       <div class="breadcrumb">
         <span>Dashboard</span>
@@ -315,11 +320,19 @@ const PageShipments = (() => {
   }
 
   function _openDrawer(awb) {
-    const layout   = document.getElementById('ship-layout');
-    const drawer   = document.getElementById('ship-drawer');
-    const tableCard = document.getElementById('ship-table-card');
+    const layout = document.getElementById('ship-layout');
+    const drawer = document.getElementById('ship-drawer');
 
-    // Responsive: on wide screens show side-by-side
+    // Mirror the queue page pattern: lock page-content so the split grid
+    // fills the viewport, then each column scrolls independently.
+    if (_pageContainer) {
+      _pageContainer.style.overflow = 'hidden';
+      _pageContainer.style.padding  = '0';
+    }
+
+    // Activate the CSS rules that give ship-layout a fixed height and make
+    // the table card and drawer independent scroll containers.
+    layout.classList.add('drawer-open');
     layout.style.gridTemplateColumns = '1fr 400px';
     drawer.style.display = '';
 
@@ -330,7 +343,17 @@ const PageShipments = (() => {
     _state.selectedAwb = null;
     const layout = document.getElementById('ship-layout');
     const drawer = document.getElementById('ship-drawer');
-    if (layout) layout.style.gridTemplateColumns = '1fr';
+
+    // Restore normal page scroll.
+    if (_pageContainer) {
+      _pageContainer.style.overflow = '';
+      _pageContainer.style.padding  = '';
+    }
+
+    if (layout) {
+      layout.classList.remove('drawer-open');
+      layout.style.gridTemplateColumns = '1fr';
+    }
     if (drawer) { drawer.style.display = 'none'; drawer.innerHTML = ''; }
     document.querySelectorAll('.ship-row').forEach(r => r.classList.remove('selected'));
   }
@@ -338,7 +361,7 @@ const PageShipments = (() => {
   async function _loadDrawer(awb) {
     const drawer = document.getElementById('ship-drawer');
     drawer.innerHTML = `
-      <div class="card" style="height:100%;overflow-y:auto">
+      <div class="card">
         <div class="card-header">
           <span class="card-title">📦 Shipment Detail</span>
           <button class="btn btn-sm btn-ghost" id="drawer-close">✕ Close</button>
@@ -425,7 +448,7 @@ const PageShipments = (() => {
     }
 
     drawer.innerHTML = `
-      <div class="card" style="height:100%;overflow-y:auto">
+      <div class="card">
         <!-- Header -->
         <div class="card-header">
           <div>

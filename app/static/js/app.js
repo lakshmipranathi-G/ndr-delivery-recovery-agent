@@ -14,6 +14,7 @@ const App = (() => {
     brands:        PageBrands,
     'voice-history': PageVoiceHistory,
     eval:          PageEval,
+    outbound:      PageOutbound,
   };
 
   let _currentPage = null;

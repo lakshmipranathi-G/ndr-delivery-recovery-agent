@@ -153,6 +153,23 @@ async def start_conversation(
     db.add(msg)
     await db.commit()
     await db.refresh(conv)
+    await db.refresh(msg)
+
+    # Record the first-message timestamp and enqueue for the 12-hour workflow.
+    # Non-fatal: a failure here must never break conversation creation.
+    try:
+        from app.services.outbound_voice import enqueue_on_start
+        await enqueue_on_start(
+            db,
+            conversation_id=conv_id,
+            awb=awb,
+            language=conv.language,
+            first_message_time=msg.created_at,
+        )
+        await db.commit()
+    except Exception:
+        logger.warning("enqueue_on_start failed for %s — 12-hour timer not set", conv_id,
+                       exc_info=True)
 
     return conv, opening
 
@@ -211,6 +228,14 @@ async def _process_turn_locked(
     cust_msg = Message(conversation_id=conversation_id, role="customer", text=customer_text)
     db.add(cust_msg)
     await db.flush()
+
+    # When a customer replies, cancel any pending outbound call for this conversation
+    # (non-fatal — import is local to avoid circular imports at module level)
+    try:
+        from app.services.outbound_voice import cancel_if_replied
+        await cancel_if_replied(db, conversation_id)
+    except Exception:
+        pass  # Never let this block the main conversation flow
 
     ndr = conv.ndr_snapshot or {}
     awb = conv.awb

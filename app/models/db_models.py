@@ -191,3 +191,57 @@ class EvalRun(Base):
     # JSON: list of per-sample results
     sample_results: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
+
+# ── Outbound Call Queue ───────────────────────────────────────────────────────
+
+class OutboundCallStatus(str, enum.Enum):
+    PENDING   = "pending"    # eligible, not yet called
+    SIMULATED = "simulated"  # simulation completed
+    SKIPPED   = "skipped"    # opted-out / already resolved before call
+    FAILED    = "failed"     # simulation error
+
+
+class OutboundCallQueue(Base):
+    """
+    Tracks customers who have not replied after the opening message + reminder
+    and are therefore eligible for a simulated outbound AI voice call.
+
+    One row per conversation. Duplicate prevention: unique on conversation_id.
+
+    Timer logic:
+    - first_message_at  : UTC time the first agent message was sent (the recovery message).
+    - eligible_after    : first_message_at + 12 hours — when the outbound call becomes eligible.
+    - reminder_sent_at  : UTC time the 6-hour reminder was sent (None = not sent yet).
+    """
+    __tablename__ = "outbound_call_queue"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("conversations.id"), unique=True, nullable=False, index=True
+    )
+    awb: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Status of the outbound call attempt
+    status: Mapped[OutboundCallStatus] = mapped_column(
+        Enum(OutboundCallStatus), default=OutboundCallStatus.PENDING, nullable=False
+    )
+    # Link to the VoiceCallRecord once a simulation is run
+    voice_call_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("voice_call_records.id"), nullable=True
+    )
+    # Outcome after simulation: reattempt | rto | address_update | prepaid | no_outcome
+    outcome: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Number of simulation attempts (capped at 2 to prevent spam)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 12-hour timer fields — all stored as UTC
+    first_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    eligible_after:   Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+

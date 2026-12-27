@@ -35,6 +35,8 @@ from app.models.db_models import (
     Conversation,
     ConversationStatus,
     EvalRun,
+    OutboundCallQueue,
+    OutboundCallStatus,
     VoiceCallRecord,
     VoiceCallStatus,
 )
@@ -561,3 +563,221 @@ def _run_to_out(r: EvalRun) -> EvalRunOut:
         accuracy_pct=r.accuracy_pct,
         breakdown=r.breakdown,
     )
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# OUTBOUND CALL QUEUE & SIMULATION
+#
+# All calls are SIMULATED. call_type is always "simulated".
+# No real telephone calls are made.
+# ═══════════════════════════════════════════════════════════════════════
+
+from app.models.schemas import OutboundQueueItemOut, SimulatedCallOut
+
+
+@router.get("/api/outbound/queue", response_model=list[OutboundQueueItemOut])
+async def list_outbound_queue(
+    db: AsyncSession = Depends(get_db),
+    status: Optional[str] = None,
+    limit: int = 100,
+) -> list[OutboundQueueItemOut]:
+    """
+    List the outbound call queue.
+    Optional ?status=pending|simulated|skipped|failed to filter.
+    """
+    stmt = select(OutboundCallQueue).order_by(OutboundCallQueue.created_at.desc()).limit(limit)
+    if status:
+        try:
+            stmt = stmt.where(OutboundCallQueue.status == OutboundCallStatus(status))
+        except ValueError:
+            pass
+
+    result = await db.execute(stmt)
+    rows = result.scalars().all()
+    return [_oq_to_out(r) for r in rows]
+
+
+@router.post("/api/outbound/queue/refresh")
+async def refresh_outbound_queue_endpoint(
+    db: AsyncSession = Depends(get_db),
+    require_12h: bool = True,
+) -> dict:
+    """
+    Scan conversations for no-reply candidates and add them to the queue.
+    Safe to call multiple times — duplicates are silently skipped.
+
+    ?require_12h=false — bypass the 12-hour wait (useful for testing/demo).
+    """
+    from app.services.outbound_voice import refresh_outbound_queue
+
+    added = await refresh_outbound_queue(db, require_12h=require_12h)
+    return {
+        "added": added,
+        "require_12h": require_12h,
+        "message": f"{added} new conversation(s) added to outbound queue.",
+    }
+
+
+@router.post("/api/outbound/calls/{queue_item_id}/simulate",
+             response_model=SimulatedCallOut)
+async def simulate_outbound_call(
+    queue_item_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> SimulatedCallOut:
+    """
+    Run a SIMULATED outbound AI voice call for the given queue item.
+
+    ⚠️  THIS IS A SIMULATION — no real telephone call is placed.
+
+    The simulation:
+    1. Retrieves the conversation and NDR context.
+    2. Opens with an AI-generated greeting (the caller).
+    3. Uses Gemini to generate a realistic customer response.
+    4. Feeds the response through the existing recovery pipeline (process_turn).
+    5. Repeats for up to 6 turns or until a terminal outcome is reached.
+    6. Writes the result to voice_call_records (call_type="simulated").
+    7. If a recovery action succeeded, the TMS is updated via the existing
+       verified write-back mechanism.
+
+    Returns the full transcript, outcome, and TMS action status.
+    """
+    from app.services.outbound_voice import run_simulated_call
+    from app.services.tms_client import TMSClient
+    from app.core.config import settings
+
+    result = await db.execute(
+        select(OutboundCallQueue).where(OutboundCallQueue.id == queue_item_id)
+    )
+    item = result.scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Queue item not found")
+
+    if item.status == OutboundCallStatus.SIMULATED:
+        raise HTTPException(
+            status_code=409,
+            detail="This call has already been simulated. Each queue item can only be simulated once."
+        )
+    if item.status == OutboundCallStatus.SKIPPED:
+        raise HTTPException(status_code=409, detail="This item was skipped (opted-out or already resolved).")
+
+    if not settings.tms_api_key:
+        raise HTTPException(status_code=503, detail="TMS_API_KEY not configured on this server.")
+
+    async with TMSClient(settings.tms_api_key) as tms:
+        try:
+            call_result = await run_simulated_call(db, item, tms)
+        except Exception as exc:
+            logger.error("Simulated call failed for queue item %d: %s", queue_item_id, exc)
+            # Mark as failed so the operator can see it
+            item.status = OutboundCallStatus.FAILED
+            item.notes  = str(exc)
+            await db.commit()
+            raise HTTPException(status_code=500, detail=f"Simulation error: {exc}") from exc
+
+    return SimulatedCallOut(**call_result)
+
+
+@router.get("/api/outbound/calls", response_model=list[dict])
+async def list_simulated_calls(
+    db: AsyncSession = Depends(get_db),
+    limit: int = 50,
+) -> list[dict]:
+    """
+    List completed simulated calls (voice_call_records with call_type='simulated').
+    """
+    result = await db.execute(
+        select(VoiceCallRecord)
+        .where(VoiceCallRecord.call_type == "simulated")
+        .order_by(VoiceCallRecord.started_at.desc())
+        .limit(limit)
+    )
+    records = result.scalars().all()
+    return [
+        {
+            "id":               r.id,
+            "conversation_id":  r.conversation_id,
+            "awb":              r.awb,
+            "call_type":        r.call_type,
+            "status":           r.status.value,
+            "language":         r.language,
+            "duration_seconds": r.duration_seconds,
+            "outcome":          r.outcome,
+            "transcript":       r.transcript or [],
+            "started_at":       _iso(r.started_at),
+            "ended_at":         _iso(r.ended_at) or None,
+            # Always mark simulated — never claim this was a real call
+            "is_simulated":     True,
+            "simulation_label": "⚠️ SIMULATED CALL — not a real telephone call",
+        }
+        for r in records
+    ]
+
+
+def _oq_to_out(r: "OutboundCallQueue") -> OutboundQueueItemOut:
+    return OutboundQueueItemOut(
+        id=r.id,
+        conversation_id=r.conversation_id,
+        awb=r.awb,
+        language=r.language,
+        status=r.status.value,
+        voice_call_id=r.voice_call_id,
+        outcome=r.outcome,
+        attempt_count=r.attempt_count,
+        notes=r.notes,
+        first_message_at=_iso(r.first_message_at) if r.first_message_at else None,
+        eligible_after=_iso(r.eligible_after) if r.eligible_after else None,
+        reminder_sent_at=_iso(r.reminder_sent_at) if r.reminder_sent_at else None,
+        created_at=_iso(r.created_at),
+        updated_at=_iso(r.updated_at),
+    )
+
+
+@router.post("/api/outbound/reminders/send")
+async def send_outbound_reminders(
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """
+    Send 6-hour reminder messages to customers who have not replied.
+    Safe to call repeatedly — skips conversations that already received a reminder.
+    Returns count of reminders sent.
+    """
+    from app.services.outbound_voice import send_reminder_if_due
+
+    sent = await send_reminder_if_due(db)
+    return {"sent": sent, "message": f"{sent} reminder(s) sent."}
+
+
+@router.get("/api/outbound/queue/status/{conversation_id}")
+async def get_outbound_status(
+    conversation_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """
+    Return the outbound queue status and countdown for a specific conversation.
+    Used by the dashboard to show the 12-hour eligibility timer.
+    """
+    import datetime as dt
+    from app.services.outbound_voice import seconds_until_eligible, UTC
+
+    result = await db.execute(
+        select(OutboundCallQueue)
+        .where(OutboundCallQueue.conversation_id == conversation_id)
+    )
+    item = result.scalar_one_or_none()
+    if item is None:
+        return {"in_queue": False}
+
+    secs = seconds_until_eligible(item)
+    now  = dt.datetime.now(UTC)
+    is_eligible = (item.eligible_after is not None and now >= item.eligible_after.replace(tzinfo=UTC) if item.eligible_after.tzinfo is None else now >= item.eligible_after)
+
+    return {
+        "in_queue":           True,
+        "queue_item_id":      item.id,
+        "status":             item.status.value,
+        "first_message_at":   _iso(item.first_message_at) if item.first_message_at else None,
+        "eligible_after":     _iso(item.eligible_after) if item.eligible_after else None,
+        "reminder_sent_at":   _iso(item.reminder_sent_at) if item.reminder_sent_at else None,
+        "seconds_remaining":  secs,
+        "is_eligible_now":    is_eligible,
+    }
