@@ -32,7 +32,10 @@ const PageConversations = (() => {
               <div class="filter-tab active" data-status="">All</div>
               <div class="filter-tab" data-status="open">Open</div>
               <div class="filter-tab" data-status="resolved">Resolved</div>
+              <div class="filter-tab" data-status="no_reply">No Reply</div>
               <div class="filter-tab" data-status="escalated">Escalated</div>
+              <div class="filter-tab" data-status="rto">RTO</div>
+              <div class="filter-tab" data-status="opt_out">Opt-out</div>
             </div>
           </div>
           <div id="conv-list" style="flex:1;overflow-y:auto"></div>

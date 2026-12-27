@@ -90,6 +90,134 @@ async def get_metrics(db: AsyncSession = Depends(get_db)) -> DashboardMetrics:
     )
 
 
+# ── Analytics & Reports (aggregated for the Analytics page + Eval ₹ costs) ───
+
+@router.get("/analytics")
+async def get_analytics(db: AsyncSession = Depends(get_db)) -> dict:
+    """
+    Aggregate analytics computed from the conversations table plus
+    ESTIMATED recovery costs in Indian Rupees (₹).
+
+    Pricing assumptions (configurable):
+      - Gemini token costs are estimated per-conversation in
+        estimated_cost_usd (already accumulated by the agent service).
+      - Outbound simulated call: ₹3.00 per simulated call (no real calls).
+      - Ops overhead: ₹2.00 per conversation.
+      - USD→INR conversion uses settings.usd_to_inr.
+    All monetary figures are ESTIMATES, flagged estimated=True.
+    """
+    import datetime as dt
+    from sqlalchemy import func
+
+    OUTBOUND_CALL_COST_INR = 3.0     # ₹ per simulated outbound call
+    OPS_COST_PER_CONV_INR = 2.0       # ₹ ops overhead per conversation
+
+    result = await db.execute(select(Conversation))
+    convs = result.scalars().all()
+
+    total = len(convs)
+    counts = {"resolved": 0, "rto": 0, "opt_out": 0, "escalated": 0, "no_reply": 0, "open": 0}
+    for c in convs:
+        key = c.status.value if isinstance(c.status, ConversationStatus) else str(c.status)
+        counts[key] = counts.get(key, 0) + 1
+
+    resolved = counts["resolved"]
+    rescue_rate = round(resolved / total * 100, 1) if total else 0.0
+
+    # Language / reason breakdown
+    by_language: dict[str, dict] = {}
+    by_reason: dict[str, dict] = {}
+    daily: dict[str, dict] = {}
+    total_ai_cost_usd = 0.0
+    for c in convs:
+        lang = c.language or "unknown"
+        lang_key = c.status.value if isinstance(c.status, ConversationStatus) else str(c.status)
+        entry = by_language.setdefault(lang, {"total": 0, "resolved": 0, "rto": 0})
+        entry["total"] += 1
+        if lang_key == "resolved":
+            entry["resolved"] += 1
+        elif lang_key == "rto":
+            entry["rto"] += 1
+
+        reason = c.reason_code or "UNKNOWN"
+        r_entry = by_reason.setdefault(reason, {"total": 0, "resolved": 0})
+        r_entry["total"] += 1
+        if lang_key == "resolved":
+            r_entry["resolved"] += 1
+
+        day = (c.created_at or dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%d")
+        d_entry = daily.setdefault(day, {"created": 0, "resolved": 0})
+        d_entry["created"] += 1
+        if lang_key == "resolved":
+            d_entry["resolved"] += 1
+
+        total_ai_cost_usd += c.estimated_cost_usd or 0.0
+
+    daily_series = [
+        {"date": day, **daily[day]} for day in sorted(daily.keys())
+    ]
+
+    # Outbound queue + simulated calls
+    from app.models.db_models import OutboundCallQueue, OutboundCallStatus, VoiceCallRecord
+
+    now_utc = dt.datetime.now(dt.timezone.utc)
+    q_rows = (await db.execute(select(OutboundCallQueue))).scalars().all()
+    pending_queue = sum(1 for q in q_rows if q.status == OutboundCallStatus.PENDING)
+    eligible_queue = sum(
+        1 for q in q_rows
+        if q.status == OutboundCallStatus.PENDING and q.eligible_after is not None
+        and (q.eligible_after if q.eligible_after.tzinfo else q.eligible_after.replace(tzinfo=dt.timezone.utc)) <= now_utc
+    )
+
+    simulated_calls = len(
+        (await db.execute(
+            select(VoiceCallRecord.id).where(VoiceCallRecord.call_type == "simulated")
+        )).all()
+    )
+
+    inr_rate = float(settings.usd_to_inr)
+    total_ai_cost_inr = total_ai_cost_usd * inr_rate
+    outbound_cost_inr = simulated_calls * OUTBOUND_CALL_COST_INR
+    ops_cost_inr = total * OPS_COST_PER_CONV_INR
+    total_recovery_inr = total_ai_cost_inr + outbound_cost_inr + ops_cost_inr
+
+    avg_ai_per_conv_inr = (total_ai_cost_inr / total) if total else 0.0
+    cost_per_rescued_inr = (total_recovery_inr / resolved) if resolved else None
+
+    return {
+        "totals": {
+            "conversations": total,
+            "resolved": resolved,
+            "rto": counts["rto"],
+            "opted_out": counts["opt_out"],
+            "escalated": counts["escalated"],
+            "no_reply": counts["no_reply"],
+            "open": counts["open"],
+            "rescue_rate_pct": rescue_rate,
+        },
+        "by_language": by_language,
+        "by_reason": by_reason,
+        "by_status": counts,
+        "daily": daily_series,
+        "outbound": {
+            "queue_pending": pending_queue,
+            "queue_eligible": eligible_queue,
+            "simulated_calls": simulated_calls,
+        },
+        "cost_inr": {
+            "estimated": True,
+            "usd_to_inr": inr_rate,
+            "total_ai_cost_inr": round(total_ai_cost_inr, 4),
+            "outbound_call_cost_inr": round(outbound_cost_inr, 2),
+            "ops_cost_inr": round(ops_cost_inr, 2),
+            "total_recovery_cost_inr": round(total_recovery_inr, 4),
+            "rescued_shipments": resolved,
+            "cost_per_rescued_inr": round(cost_per_rescued_inr, 4) if cost_per_rescued_inr is not None else None,
+            "avg_ai_cost_per_conversation_inr": round(avg_ai_per_conv_inr, 6),
+        },
+    }
+
+
 # ── Conversations list (with optional search + status filter) ─────────────────
 
 @router.get("/conversations", response_model=list[ConversationSummary])
@@ -225,6 +353,47 @@ async def escalate_conversation(
     return {"ok": True}
 
 
+# ── Send a message (customer portal proxy) ───────────────────────────────────
+
+@router.post("/conversations/{conversation_id}/messages")
+async def send_conversation_message(
+    conversation_id: str,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """
+    Process one customer message turn via the AI agent.
+    Used by the customer portal — does not require EVAL_MODE.
+    Uses the server-side TMS_API_KEY; the key never reaches the browser.
+    """
+    from app.services.agent import process_turn
+    from app.services.tms_client import TMSClient
+
+    text = (body.get("text") or "").strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="text is required")
+
+    if not settings.tms_api_key:
+        raise HTTPException(status_code=503, detail="TMS_API_KEY not configured on this server")
+
+    result = await db.execute(
+        select(Conversation).where(Conversation.id == conversation_id)
+    )
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    async with TMSClient(settings.tms_api_key) as tms:
+        try:
+            reply = await process_turn(db, tms, conversation_id, text)
+        except Exception as exc:
+            logger.error("process_turn failed for conv %s: %s", conversation_id, exc)
+            raise HTTPException(status_code=500, detail="Internal agent error") from exc
+
+    if reply:
+        return {"messages": [{"text": reply}]}
+    return {"messages": []}
+
+
 # ── Health detail — used by the Integrations page ────────────────────────────
 
 @router.get("/health-detail")
@@ -305,6 +474,19 @@ async def start_conversation_proxy(
     awb = (body.get("awb") or "").strip()
     if not awb:
         raise HTTPException(status_code=422, detail="awb is required")
+
+    # Validate the AWB against TMS BEFORE anything else: an AWB that has
+    # neither an NDR nor a shipment must produce a clear 404 instead of a
+    # fallback conversation with fabricated data.
+    ndr_probe = await _fetch_tms_ndr_by_awb(awb)
+    ship_probe = None
+    if ndr_probe is None:
+        ship_probe = await _fetch_tms_shipment(awb)
+    if ndr_probe is None and ship_probe is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"AWB {awb} not found. Please check your AWB / Order ID and try again.",
+        )
 
     if not settings.tms_api_key:
         raise HTTPException(status_code=503, detail="TMS_API_KEY not configured on this server")
@@ -599,6 +781,12 @@ async def get_shipment(
         attempt_no=safe_ndr.get("attempt_no"),
         attempted_at=safe_ndr.get("attempted_at"),
         payment_mode=safe_ndr.get("payment_mode") or (ship or {}).get("payment_mode"),
+        order_id=safe_ndr.get("order_id") or (ship or {}).get("order_id"),
+        customer_name=(safe_ndr.get("customer") or (ship or {}).get("customer") or {}).get("name"),
+        expected_delivery_date=(
+            safe_ndr.get("expected_delivery_date")
+            or (ship or {}).get("expected_delivery_date")
+        ),
         address_line1=addr.get("line1"),
         address_city=addr.get("city"),
         address_pincode=addr.get("pincode"),

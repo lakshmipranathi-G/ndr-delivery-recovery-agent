@@ -24,9 +24,18 @@ const PageBrands = (() => {
   async function _loadBrands() {
     const list = document.getElementById('brands-list');
     let brands;
-    try { brands = await fetch('/api/brands').then(r=>r.json()); }
+    try {
+      const r = await fetch('/api/brands');
+      if (!r.ok) {
+        const txt = await r.text();
+        let detail = `HTTP ${r.status}`;
+        try { detail = JSON.parse(txt).detail || detail; } catch {}
+        throw new Error(detail);
+      }
+      brands = await r.json();
+    }
     catch (e) {
-      list.innerHTML = `<div class="alert alert-error">${e.message}</div>`;
+      list.innerHTML = `<div class="alert alert-error">${_esc(e.message)}</div>`;
       return;
     }
     if (!brands.length) {
@@ -61,8 +70,20 @@ const PageBrands = (() => {
 
   async function _edit(brandName) {
     let b;
-    try { b = await fetch(`/api/brands/${encodeURIComponent(brandName)}`).then(r=>r.json()); }
-    catch (e) { alert('Error: ' + e.message); return; }
+    try {
+      const r = await fetch(`/api/brands/${encodeURIComponent(brandName)}`);
+      if (!r.ok) {
+        const txt = await r.text();
+        let detail = `HTTP ${r.status}`;
+        try { detail = JSON.parse(txt).detail || detail; } catch {}
+        throw new Error(detail);
+      }
+      b = await r.json();
+    }
+    catch (e) {
+      _formErr(`Could not load brand '${brandName}': ${e.message}`);
+      return;
+    }
     _showForm(b);
   }
 
@@ -152,8 +173,14 @@ const PageBrands = (() => {
 
     try {
       const r = await fetch(url, { method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+      if (!r.ok) {
+        const txt = await r.text();
+        let detail = `HTTP ${r.status}`;
+        try { detail = JSON.parse(txt).detail || detail; } catch {}
+        throw new Error(detail);
+      }
       const data = await r.json();
-      if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+      if (data && data.brand_name) { /* saved */ }
       document.getElementById('brand-form-wrap').style.display = 'none';
       await _loadBrands();
     } catch (e) {

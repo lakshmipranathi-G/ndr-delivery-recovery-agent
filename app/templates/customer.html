@@ -202,7 +202,13 @@ input,textarea,select{font-family:var(--font)}
 
     <!-- Shipment info (hidden until lookup succeeds) -->
     <div class="card shipment-card" id="shipment-card" style="display:none">
-      <div class="card-title">📦 <span id="ship-awb">—</span></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+        <div class="card-title" style="margin-bottom:0">📦 <span id="ship-awb">—</span></div>
+        <button onclick="CustomerApp.resetLookup()"
+                style="font-size:12px;color:var(--muted);background:none;border:none;cursor:pointer;padding:4px 8px;border-radius:6px;border:1px solid var(--border)">
+          🔍 Search again
+        </button>
+      </div>
       <div id="ship-details"></div>
     </div>
 
@@ -282,6 +288,7 @@ const CustomerApp = (() => {
       voice_title:'Talk to AI Agent', history_title:'Previous Conversations',
       tap_speak:'Tap to start speaking', listening:'Listening…', processing:'Processing…',
       speaking:'Speaking…', idle:'Tap to start speaking',
+      chat_placeholder:'Type your message…',
     },
     hi: {
       lookup:'अपनी डिलीवरी ट्रैक करें', hint:'AWB नंबर आपके ऑर्डर कन्फर्मेशन ईमेल में है।',
@@ -290,6 +297,7 @@ const CustomerApp = (() => {
       voice_title:'AI एजेंट से बात करें', history_title:'पिछली बातचीत',
       tap_speak:'बोलना शुरू करने के लिए टैप करें', listening:'सुन रहा है…',
       processing:'प्रोसेस हो रहा है…', speaking:'बोल रहा है…', idle:'टैप करें',
+      chat_placeholder:'अपना संदेश टाइप करें…',
     },
     ta: {
       lookup:'உங்கள் டெலிவரியை கண்காணிக்கவும்', hint:'AWB எண் உங்கள் ஆர்டர் உறுதிப்படுத்தல் மின்னஞ்சலில் உள்ளது.',
@@ -298,6 +306,7 @@ const CustomerApp = (() => {
       voice_title:'AI முகவரிடம் பேசுங்கள்', history_title:'முந்தைய உரையாடல்கள்',
       tap_speak:'பேச தட்டவும்', listening:'கேட்கிறது…',
       processing:'செயலாக்கப்படுகிறது…', speaking:'பேசுகிறது…', idle:'தட்டவும்',
+      chat_placeholder:'உங்கள் செய்தியை தட்டச்சு செய்யுங்கள்…',
     },
   };
 
@@ -313,9 +322,9 @@ const CustomerApp = (() => {
     document.getElementById('lbl-tab-history').textContent = t('tab_history');
     document.getElementById('lbl-voice-title').textContent = t('voice_title');
     document.getElementById('lbl-history-title').textContent = t('history_title');
-    document.getElementById('chat-input').placeholder   = t('lookup');
+    document.getElementById('chat-input').placeholder   = t('chat_placeholder');
     document.getElementById('awb-input').lang = _lang === 'hi' ? 'hi' : 'en';
-    VoiceAgent.updateLang(_lang);
+    if (typeof VoiceAgent !== 'undefined') VoiceAgent.updateLang(_lang);
   }
 
   // ── Language selector ─────────────────────────────────
@@ -334,7 +343,27 @@ const CustomerApp = (() => {
     document.getElementById('lookup-btn-text').textContent = '⏳';
     document.getElementById('lookup-alert').innerHTML = '';
 
-    // Try to load/create conversation via the server-side proxy
+    // ── Step 1: validate the AWB and fetch REAL shipment details from the
+    //    same backend that powers Shipment Management. Unknown AWB → clear 404.
+    let shipment;
+    try {
+      const sr = await fetch(`/api/dashboard/shipments/${encodeURIComponent(awb)}`);
+      if (!sr.ok) {
+        const txt = await sr.text();
+        let detail = `HTTP ${sr.status}`;
+        try { detail = JSON.parse(txt).detail || detail; } catch {}
+        throw new Error(detail);
+      }
+      shipment = await sr.json();
+    } catch (err) {
+      document.getElementById('lookup-alert').innerHTML =
+        `<div class="alert alert-err">⚠️ ${_esc(err.message)}</div>`;
+      btn.disabled = false;
+      document.getElementById('lookup-btn-text').textContent = t('find');
+      return;
+    }
+
+    // ── Step 2: create or reuse the AI conversation for this AWB.
     let result;
     try {
       const r = await fetch('/api/dashboard/conversations/start', {
@@ -357,21 +386,33 @@ const CustomerApp = (() => {
 
     _awb    = awb;
     _convId = result.conversation_id;
+    try { localStorage.setItem('ndr_customer_awb', awb); } catch {}
 
-    // Load conversation detail for shipment info
-    const detail = await _apiGet(`/api/dashboard/conversations/${_convId}`);
-    _renderShipment(detail);
+    // ── Step 3: load the persisted conversation (messages survive refresh).
+    let detail;
+    try {
+      detail = await _apiGet(`/api/dashboard/conversations/${_convId}`);
+    } catch (err) {
+      document.getElementById('lookup-alert').innerHTML =
+        `<div class="alert alert-err">⚠️ Could not load shipment detail: ${_esc(err.message)}</div>`;
+      btn.disabled = false;
+      document.getElementById('lookup-btn-text').textContent = t('find');
+      return;
+    }
 
-    // Show tabs
+    _renderShipment(shipment, detail);
+
+    // Hide lookup card and show tabs
+    document.getElementById('lookup-card').style.display = 'none';
     document.getElementById('main-tabs').style.display = '';
-    document.getElementById('lookup-card').style.marginBottom = '0';
 
-    // Populate chat with existing messages
+    // Populate chat from the full message history in the DB (chronological)
     _renderMessages(detail.messages || []);
 
-    // If this is a fresh conversation, show opening message
-    if (!result.existing && result.messages?.length) {
-      _appendBubble({ role:'agent', text: result.messages[0].text });
+    // Fallback: if the DB detail came back with no messages yet (race on new
+    // conversations), show the opening line from the start-conversation response
+    if (!(detail.messages && detail.messages.length) && result.messages && result.messages.length) {
+      _appendBubble({ role: 'agent', text: result.messages[0].text });
     }
 
     switchTab('chat');
@@ -379,17 +420,43 @@ const CustomerApp = (() => {
     document.getElementById('lookup-btn-text').textContent = t('find');
   }
 
-  function _renderShipment(detail) {
+  function _renderShipment(shipment, detail) {
+    detail = detail || {};
     const snap = detail.ndr_snapshot || {};
-    const awb  = detail.awb || _awb;
+    const awb  = (shipment && shipment.awb) || detail.awb || _awb;
     document.getElementById('ship-awb').textContent = awb;
 
+    const addr = [
+      shipment && (shipment.address_line1 || shipment.address_city || shipment.address_pincode)
+        ? [shipment.address_line1, shipment.address_city, shipment.address_pincode]
+          .filter(Boolean).join(', ')
+        : null,
+      (snap.address || {}).line1
+        ? [(snap.address||{}).line1, (snap.address||{}).city, (snap.address||{}).pincode]
+            .filter(Boolean).join(', ')
+        : null,
+    ].filter(Boolean)[0] || '—';
+
+    const statusTxt =
+      (shipment && (shipment.conversation_status || shipment.tms_status))
+      || detail.status || '—';
+
     const rows = [
-      ['Brand',   detail.brand || snap.brand || '—'],
-      ['Reason',  detail.reason_code || '—'],
-      ['Status',  detail.status],
-      ['Items',   (snap.items || []).map(i => `${i.name} ×${i.qty}`).join(', ') || '—'],
-      ['City',    (snap.address || {}).city || '—'],
+      ['Order ID',   (shipment && shipment.order_id) || snap.order_id || '—'],
+      ['Customer',   (shipment && shipment.customer_name)
+                      || ((snap.customer || {}).name) || '—'],
+      ['Address',    addr],
+      ['Shipment Status', statusTxt],
+      ['NDR Reason', (shipment && shipment.reason_code) || detail.reason_code || '—'],
+      ['Attempt',    (shipment && shipment.attempt_no)
+                      ? `#${shipment.attempt_no}${shipment.attempted_at
+                          ? ' · last tried ' + shipment.attempted_at : ''}`
+                      : (snap.attempt_no ? `#${snap.attempt_no}` : '—')],
+      ['Expected Delivery', (shipment && shipment.expected_delivery_date)
+                      || snap.expected_delivery_date || '—'],
+      ['Payment',    (shipment && shipment.payment_mode) || snap.payment_mode || '—'],
+      ['Items',      ((shipment && shipment.items) || snap.items || [])
+                      .map(i => `${i.name} ×${i.qty}`).join(', ') || '—'],
     ];
     document.getElementById('ship-details').innerHTML = rows.map(([k, v]) =>
       `<div class="detail-row">
@@ -404,7 +471,10 @@ const CustomerApp = (() => {
     const box = document.getElementById('chat-msgs');
     box.innerHTML = '';
     if (!messages.length) return;
-    messages.forEach(m => _appendBubble(m));
+    // Chronological order: sort by timestamp when present
+    const sorted = messages.slice().sort((a, b) =>
+      String(a.created_at || '').localeCompare(String(b.created_at || '')));
+    sorted.forEach(m => _appendBubble(m));
   }
 
   function _appendBubble(m) {
@@ -428,6 +498,7 @@ const CustomerApp = (() => {
   // ── Send chat message ─────────────────────────────────
   async function sendMessage() {
     if (_sending || !_convId) return;
+    const convId = _convId;   // bind to THIS shipment's conversation
     const inp  = document.getElementById('chat-input');
     const text = inp.value.trim();
     if (!text) return;
@@ -441,7 +512,7 @@ const CustomerApp = (() => {
     document.getElementById('chat-err').innerHTML = '';
 
     try {
-      const r = await fetch(`/api/eval/conversations/${_convId}/messages`, {
+      const r = await fetch(`/api/dashboard/conversations/${convId}/messages`, {
         method:'POST',
         headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ text }),
@@ -451,7 +522,7 @@ const CustomerApp = (() => {
       const data = await r.json();
       (data.messages || []).forEach(m => _appendBubble({ role:'agent', text:m.text, created_at:new Date().toISOString() }));
       if (!data.messages?.length) {
-        _appendBubble({ role:'agent', text:'(This conversation has ended.)', created_at:new Date().toISOString() });
+        _appendBubble({ role:'agent', text:'Our conversation has concluded. Thank you!', created_at:new Date().toISOString() });
       }
     } catch (err) {
       document.getElementById('chat-typing').style.display = 'none';
@@ -495,7 +566,7 @@ const CustomerApp = (() => {
     _convId = id;
     const detail = await _apiGet(`/api/dashboard/conversations/${id}`);
     _awb = detail.awb;
-    _renderShipment(detail);
+    _renderShipment(null, detail);   // conversation-detail form: snapshot fallbacks apply
     _renderMessages(detail.messages || []);
     switchTab('chat');
   }
@@ -547,8 +618,32 @@ const CustomerApp = (() => {
     return {resolved:'green',rto:'yellow',escalated:'red',opt_out:'red',no_reply:'grey'}[s]||'blue';
   }
 
+  // ── Reset to lookup form ─────────────────────────────
+  function resetLookup() {
+    _awb = null; _convId = null;
+    try { localStorage.removeItem('ndr_customer_awb'); } catch {}
+    document.getElementById('lookup-card').style.display = '';
+    document.getElementById('lookup-alert').innerHTML = '';
+    document.getElementById('awb-input').value = '';
+    document.getElementById('shipment-card').style.display = 'none';
+    document.getElementById('main-tabs').style.display = 'none';
+    ['chat','voice','history'].forEach(id =>
+      document.getElementById(`tab-${id}`).style.display = 'none');
+    document.getElementById('chat-msgs').innerHTML = '';
+  }
+
+  // ── Restore the last shipment's chat after a page refresh ──────────
+  window.addEventListener('DOMContentLoaded', () => {
+    let saved = null;
+    try { saved = localStorage.getItem('ndr_customer_awb'); } catch {}
+    if (saved) {
+      document.getElementById('awb-input').value = saved;
+      lookup();
+    }
+  });
+
   _applyLang();
-  return { lookup, switchTab, openConv, getLang:()=>_lang, getConvId:()=>_convId };
+  return { lookup, switchTab, openConv, getLang:()=>_lang, getConvId:()=>_convId, resetLookup };
 })();
 
 
@@ -645,7 +740,7 @@ const VoiceAgent = (() => {
 
     let reply = '';
     try {
-      const r = await fetch(`/api/eval/conversations/${convId}/messages`, {
+      const r = await fetch(`/api/dashboard/conversations/${convId}/messages`, {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ text }),
       });
@@ -725,6 +820,8 @@ const VoiceAgent = (() => {
       document.getElementById('voice-not-supported').style.display = '';
       document.getElementById('voice-supported').style.display = 'none';
     }
+    // Sync language from CustomerApp now that both modules are defined
+    updateLang(CustomerApp.getLang());
   });
 
   return { toggle, mute, end, updateLang };

@@ -20,56 +20,61 @@
         <h1>NDR Agent</h1>
         <span>NDR Agent • AI Recovery</span>
       </div>
+      <button class="sidebar-toggle-btn" id="sidebar-collapse-btn" title="Collapse sidebar">‹</button>
     </div>
 
     <nav class="sidebar-nav" id="sidebar-nav">
       <div class="nav-section-label">Main</div>
-      <div class="nav-item active" data-page="dashboard">
+      <div class="nav-item active" data-page="dashboard" data-label="Dashboard">
         <span class="nav-icon">🏠</span>
         <span>Dashboard</span>
       </div>
-      <div class="nav-item" data-page="queue">
+      <div class="nav-item" data-page="queue" data-label="Recovery Queue">
         <span class="nav-icon">⚡</span>
         <span>Recovery Queue</span>
         <span class="nav-badge" id="queue-badge">—</span>
       </div>
-      <div class="nav-item" data-page="conversations">
+      <div class="nav-item" data-page="conversations" data-label="AI Conversations">
         <span class="nav-icon">💬</span>
         <span>AI Conversations</span>
       </div>
 
       <div class="nav-section-label" style="margin-top:8px">Records</div>
-      <div class="nav-item" data-page="shipments">
+      <div class="nav-item" data-page="shipments" data-label="Shipment Management">
         <span class="nav-icon">🚚</span>
         <span>Shipment Management</span>
       </div>
-      <div class="nav-item" data-page="history">
+      <div class="nav-item" data-page="history" data-label="History &amp; Audit">
         <span class="nav-icon">🕓</span>
         <span>History &amp; Audit</span>
       </div>
+      <div class="nav-item" data-page="analytics" data-label="Analytics &amp; Reports">
+        <span class="nav-icon">📈</span>
+        <span>Analytics &amp; Reports</span>
+      </div>
 
       <div class="nav-section-label" style="margin-top:8px">System</div>
-      <div class="nav-item" data-page="outbound">
+      <div class="nav-item" data-page="outbound" data-label="Outbound Calls">
         <span class="nav-icon">📲</span>
         <span>Outbound Calls</span>
       </div>
-      <div class="nav-item" data-page="brands">
+      <div class="nav-item" data-page="brands" data-label="Brand Config">
         <span class="nav-icon">🏷️</span>
         <span>Brand Config</span>
       </div>
-      <div class="nav-item" data-page="voice-history">
+      <div class="nav-item" data-page="voice-history" data-label="Voice Call History">
         <span class="nav-icon">📞</span>
         <span>Voice Call History</span>
       </div>
-      <div class="nav-item" data-page="eval">
+      <div class="nav-item" data-page="eval" data-label="Evaluation">
         <span class="nav-icon">📊</span>
         <span>Evaluation</span>
       </div>
-      <div class="nav-item" data-page="settings">
+      <div class="nav-item" data-page="settings" data-label="Settings">
         <span class="nav-icon">⚙️</span>
         <span>Settings</span>
       </div>
-      <div class="nav-item" data-page="integrations">
+      <div class="nav-item" data-page="integrations" data-label="Integrations">
         <span class="nav-icon">🔌</span>
         <span>Integrations</span>
       </div>
@@ -137,6 +142,7 @@
 <script src="/static/js/pages/brands.js"></script>
 <script src="/static/js/pages/voice_history.js"></script>
 <script src="/static/js/pages/eval.js"></script>
+<script src="/static/js/pages/analytics.js"></script>
 <script src="/static/js/app.js"></script>
 </body>
 </html>

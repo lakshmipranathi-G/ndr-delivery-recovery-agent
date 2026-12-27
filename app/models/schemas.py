@@ -144,8 +144,8 @@ class BrandConfigIn(BaseModel):
     agent_name: str = "Delivery Assistant"
     tone: str = "empathetic"            # friendly|professional|empathetic|formal
     allowed_languages: str = "en,hi,hinglish,ta"
-    allowed_actions: list[str] | None = None
-    restricted_actions: list[str] | None = None
+    allowed_actions: list[str] | str | None = None       # str form is normalized to a list
+    restricted_actions: list[str] | str | None = None    # str form is normalized to a list
     greeting: str | None = None
     recovery_instructions: str | None = None
     active: bool = True
@@ -294,6 +294,10 @@ class ShipmentDetail(BaseModel):
     attempt_no: int | None = None
     attempted_at: str | None = None
     payment_mode: str | None = None
+    # Customer portal display fields (optional; absent sources render as None)
+    order_id: str | None = None
+    customer_name: str | None = None
+    expected_delivery_date: str | None = None
     # Address fields (no raw phone)
     address_line1: str | None = None
     address_city: str | None = None

@@ -67,6 +67,43 @@ def _iso(dt: "datetime.datetime | None") -> str:
 # Path to the 300-sample evaluation dataset
 _SAMPLES_PATH = Path(__file__).parent.parent.parent / "sample_conversations.jsonl"
 
+
+# ── Brand field normalization ────────────────────────────────────────────────
+# Legacy rows may store allowed/restricted actions as comma-separated strings
+# instead of JSON lists (the schema expects list[str]). Normalize on read AND
+# write so serialization never fails and prompt building never joins a string.
+
+def _norm_action_list(v) -> list[str] | None:
+    if v is None:
+        return None
+    if isinstance(v, str):
+        items = [s.strip() for s in v.split(",")]
+        items = [s for s in items if s]
+        return items or None
+    if isinstance(v, (list, tuple)):
+        items = [str(s).strip() for s in v if str(s).strip()]
+        return items or None
+    return None
+
+
+def _norm_langs(v) -> str:
+    if v is None:
+        return "en,hi,hinglish,ta"
+    if isinstance(v, (list, tuple)):
+        joined = ",".join(str(s).strip() for s in v if str(s).strip())
+        return joined or "en,hi,hinglish,ta"
+    return str(v)
+
+
+_VALID_TONES = {"professional", "empathetic", "formal", "friendly"}
+
+
+def _norm_tone(v) -> str:
+    """Coerce any stored tone to a schema-valid value (legacy rows may hold
+    values like 'warm' that the output validator rejects)."""
+    t = str(v or "").strip().lower()
+    return t if t in _VALID_TONES else "empathetic"
+
 # ═══════════════════════════════════════════════════════════════════════
 # BRAND CONFIGURATION
 # ═══════════════════════════════════════════════════════════════════════
@@ -87,13 +124,18 @@ async def create_brand(body: BrandConfigIn, db: AsyncSession = Depends(get_db)) 
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=409, detail=f"Brand '{body.brand_name}' already exists")
 
+    awb_name = (body.brand_name or "").strip()
+    if not awb_name:
+        raise HTTPException(status_code=422, detail="brand_name must be a non-empty string")
+    body.brand_name = awb_name
+
     brand = BrandConfig(
         brand_name=body.brand_name,
         agent_name=body.agent_name,
         tone=body.tone,
-        allowed_languages=body.allowed_languages,
-        allowed_actions=body.allowed_actions,
-        restricted_actions=body.restricted_actions,
+        allowed_languages=_norm_langs(body.allowed_languages),
+        allowed_actions=_norm_action_list(body.allowed_actions),
+        restricted_actions=_norm_action_list(body.restricted_actions),
         greeting=body.greeting,
         recovery_instructions=body.recovery_instructions,
         active=body.active,
@@ -118,11 +160,11 @@ async def update_brand(
     db: AsyncSession = Depends(get_db),
 ) -> BrandConfigOut:
     brand = await _get_brand_or_404(brand_name, db)
-    brand.agent_name          = body.agent_name
-    brand.tone                = body.tone
-    brand.allowed_languages   = body.allowed_languages
-    brand.allowed_actions     = body.allowed_actions
-    brand.restricted_actions  = body.restricted_actions
+    brand.agent_name            = body.agent_name
+    brand.tone                  = body.tone
+    brand.allowed_languages     = _norm_langs(body.allowed_languages)
+    brand.allowed_actions       = _norm_action_list(body.allowed_actions)
+    brand.restricted_actions    = _norm_action_list(body.restricted_actions)
     brand.greeting            = body.greeting
     brand.recovery_instructions = body.recovery_instructions
     brand.active              = body.active
@@ -170,9 +212,11 @@ def build_brand_prompt_fragment(brand: BrandConfig) -> str:
         parts.append(f"Only respond in these languages: {langs}.")
 
     if brand.allowed_actions:
-        parts.append(
-            f"You are ONLY permitted to suggest these recovery actions: "
-            f"{', '.join(brand.allowed_actions)}."
+        acts = _norm_action_list(brand.allowed_actions)
+        if acts:
+            parts.append(
+                f"You are ONLY permitted to suggest these recovery actions: "
+                f"{', '.join(acts)}."
         )
 
     if brand.restricted_actions:
@@ -204,10 +248,10 @@ def _brand_to_out(b: BrandConfig) -> BrandConfigOut:
         id=b.id,
         brand_name=b.brand_name,
         agent_name=b.agent_name,
-        tone=b.tone,
-        allowed_languages=b.allowed_languages,
-        allowed_actions=b.allowed_actions,
-        restricted_actions=b.restricted_actions,
+        tone=_norm_tone(b.tone),
+        allowed_languages=_norm_langs(b.allowed_languages),
+        allowed_actions=_norm_action_list(b.allowed_actions),
+        restricted_actions=_norm_action_list(b.restricted_actions),
         greeting=b.greeting,
         recovery_instructions=b.recovery_instructions,
         active=b.active,

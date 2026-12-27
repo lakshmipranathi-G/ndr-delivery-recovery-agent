@@ -28,18 +28,21 @@ const PageEval = (() => {
           <div class="card-header"><span class="card-title">Breakdown by Language</span></div>
           <div class="card-body" id="eval-breakdown-lang"></div>
         </div>
-        <div class="card" style="margin-top:16px">
-          <div class="card-header">
-            <span class="card-title">Cost per Rescued Shipment (INR)</span>
-          </div>
-          <div class="card-body" id="eval-cost"></div>
+      </div>
+
+      <!-- Cost panel — always visible, independent of any eval run -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-header">
+          <span class="card-title">Recovery Costs (₹ INR · <span class="badge badge-yellow">ESTIMATED</span>)</span>
         </div>
+        <div class="card-body" id="eval-cost"></div>
       </div>
 
       <div id="eval-history"></div>`;
 
     document.getElementById('run-eval-btn').addEventListener('click', _runEval);
     _loadLatest();
+    _loadCost();
   }
 
   async function _runEval() {
@@ -149,26 +152,46 @@ const PageEval = (() => {
     const costEl = document.getElementById('eval-cost');
     if (!costEl) return;
     try {
-      const m = await fetch('/api/dashboard/metrics').then(r=>r.json());
-      const inr = (m.avg_cost_per_rescue_usd * 84).toFixed(4);
-      const totalInr = (m.total_estimated_cost_usd * 84).toFixed(4);
+      const a = await fetch('/api/dashboard/analytics').then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      });
+      const c   = a.cost_inr || {};
+      const fmt = (v) => (v == null ? '—' : `₹${Number(v).toFixed(2)}`);
       costEl.innerHTML = `
         <div class="detail-row">
-          <span class="detail-key">Total AI Cost (est.)</span>
-          <span class="detail-val">₹${totalInr} <span style="font-size:11px;color:var(--text-faint)">(USD ${m.total_estimated_cost_usd.toFixed(6)})</span></span>
+          <span class="detail-key">Total AI Evaluation Cost <span class="badge badge-yellow" style="margin-left:4px">ESTIMATED</span></span>
+          <span class="detail-val">${fmt(c.total_ai_cost_inr)}</span>
         </div>
         <div class="detail-row">
-          <span class="detail-key">Verified Rescued Shipments</span>
-          <span class="detail-val">${m.resolved}</span>
+          <span class="detail-key">Outbound Calling Cost (simulated)</span>
+          <span class="detail-val">${fmt(c.outbound_call_cost_inr)} <span style="font-size:11px;color:var(--text-faint)">(${a.outbound?.simulated_calls ?? 0} simulated calls)</span></span>
         </div>
         <div class="detail-row">
-          <span class="detail-key">Avg Cost per Rescue</span>
-          <span class="detail-val">${m.resolved > 0 ? `₹${inr}` : '—'}</span>
+          <span class="detail-key">Other Recovery Operation Cost</span>
+          <span class="detail-val">${fmt(c.ops_cost_inr)}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-key">Total Recovery Operation Cost</span>
+          <span class="detail-val"><strong>${fmt(c.total_recovery_cost_inr)}</strong></span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-key">Successfully Rescued Shipments</span>
+          <span class="detail-val">${c.rescued_shipments ?? 0}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-key">Cost per Rescued Shipment</span>
+          <span class="detail-val">${c.cost_per_rescued_inr == null ? 'N/A' : fmt(c.cost_per_rescued_inr)}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-key">Average AI Cost per Conversation</span>
+          <span class="detail-val">${c.avg_ai_cost_per_conversation_inr == null ? 'N/A' : fmt(c.avg_ai_cost_per_conversation_inr)}</span>
         </div>
         <div class="alert alert-info" style="margin-top:10px;font-size:12px">
-          ℹ️ Cost estimated from Gemini token usage at published flash-lite rates.
-          Exchange rate: ₹84/USD (configurable via USD_TO_INR env var).
-          Only shipments with TMS-confirmed resolution counted as rescued.
+          ℹ️ All amounts are ESTIMATES computed from recorded Gemini token usage,
+          simulated-call count, and per-conversation ops overhead.
+          Exchange rate ₹${(c.usd_to_inr ?? 84)}/USD (configurable via USD_TO_INR).
+          No real telephone calls are placed or billed.
         </div>`;
     } catch (e) {
       costEl.innerHTML = `<div class="alert alert-error">${e.message}</div>`;

@@ -118,6 +118,12 @@ const PageOutbound = (() => {
     let items;
     try {
       const r = await fetch('/api/outbound/queue?limit=100');
+      if (!r.ok) {
+        const txt = await r.text();
+        let detail = `HTTP ${r.status}`;
+        try { detail = JSON.parse(txt).detail || detail; } catch {}
+        throw new Error(detail);
+      }
       items = await r.json();
     } catch (e) {
       tbody.innerHTML = `<tr><td colspan="5">
@@ -130,7 +136,7 @@ const PageOutbound = (() => {
     if (count) count.textContent = `${items.length} item${items.length !== 1 ? 's' : ''}`;
 
     if (!items.length) {
-      tbody.innerHTML = Util.emptyTable(5,
+      tbody.innerHTML = Util.emptyTable(7,
         'No pending calls. Click "Refresh Queue" to scan for no-reply conversations.');
       return;
     }
@@ -189,6 +195,12 @@ const PageOutbound = (() => {
     let calls;
     try {
       const r = await fetch('/api/outbound/calls?limit=50');
+      if (!r.ok) {
+        const txt = await r.text();
+        let detail = `HTTP ${r.status}`;
+        try { detail = JSON.parse(txt).detail || detail; } catch {}
+        throw new Error(detail);
+      }
       calls = await r.json();
     } catch (e) {
       tbody.innerHTML = `<tr><td colspan="5">
@@ -370,7 +382,9 @@ const PageOutbound = (() => {
   async function _loadTranscriptByVcId(vcId) {
     if (!vcId) return;
     try {
-      const calls = await fetch('/api/outbound/calls?limit=200').then(r => r.json());
+      const r = await fetch('/api/outbound/calls?limit=200');
+      if (!r.ok) return;
+      const calls = await r.json();
       const call  = calls.find(c => c.id === vcId);
       if (call) _showTranscript(call);
     } catch {}

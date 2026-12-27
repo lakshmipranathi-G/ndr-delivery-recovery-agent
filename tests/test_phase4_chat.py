@@ -32,6 +32,20 @@ _START_CONV = "app.services.agent.start_conversation"
 _EVAL_TMS   = "app.api.eval_routes.TMSClient"
 
 
+@pytest.fixture(autouse=True)
+def _tms_awb_valid():
+    """
+    The start endpoint now validates the AWB against TMS fetch helpers before
+    creating a conversation. Mock both fetchers so every chat-workflow test sees
+    a valid AWB without real network calls.
+    """
+    with patch("app.api.dashboard_routes._fetch_tms_ndr_by_awb",
+               AsyncMock(return_value={"awb": "P4AWB001"})), \
+         patch("app.api.dashboard_routes._fetch_tms_shipment",
+               AsyncMock(return_value=None)):
+        yield
+
+
 def _mock_tms_ctx(mock_tms):
     ctx = MagicMock()
     ctx.__aenter__ = AsyncMock(return_value=mock_tms)
