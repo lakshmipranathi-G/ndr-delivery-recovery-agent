@@ -36,6 +36,23 @@ async def lifespan(app: FastAPI):
     settings.validate_required_for_runtime()
     await init_db()
     logger.info("Database initialised. EVAL_MODE=%s", settings.eval_mode)
+
+    # On PostgreSQL deployments (Render + Neon), run the idempotent demo seeder
+    # so the app displays all demonstration data on a fresh deploy.
+    # seed_demo.seed() is completely idempotent: it skips rows that already exist
+    # and never deletes anything. The local SQLite path is unaffected.
+    from app.core.database import DB_DIALECT
+    if DB_DIALECT == "postgresql":
+        try:
+            from seed_demo import seed as _seed
+            created, skipped, brands_added = await _seed()
+            logger.info(
+                "Demo seed completed: +%d conversations, %d existing, +%d brands.",
+                created, skipped, brands_added,
+            )
+        except Exception as exc:
+            logger.warning("Demo seed step failed (non-fatal): %s", exc)
+
     yield
 
 
